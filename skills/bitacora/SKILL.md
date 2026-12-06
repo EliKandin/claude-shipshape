@@ -28,8 +28,24 @@ por qué" en su nota.
 - Al terminar: `/cierre-sesion` en cada paralela y `/cierre-dia` en la main (o en cualquiera, si la
   main ya se cerró).
 
+## Ver qué hace cada sesión y pasar tareas
+
+- **Foco**: cada sesión declara en qué está (`bitacora foco "<texto>"`) y lo actualiza al cambiar de
+  tarea. Las demás lo ven al abrirse y cuando cambia.
+- **Vista completa**: `bitacora ver` muestra, por sesión, estado, foco, carpetas que tocó, lo que
+  tiene sin commitear y su nota (y la guarda en un `BITACORA.md`). Usarla cuando el usuario pregunta
+  con qué seguir sin pisarse con las demás, o si un cambio se cruza con el dominio de otra sesión:
+  comparar lo propuesto con el foco y las carpetas de cada una.
+- **Traspaso**: si el usuario dice que una tarea la sigue otra sesión, la que venía con ella corre
+  `bitacora pasar <main|paralela-N|nueva> "<qué sigue, en qué estado quedó y qué falta>"` y completa
+  su nota. La receptora recibe el aviso con la nota de origen, y los archivos pendientes de la tarea
+  pasan a ser suyos. `nueva` = la próxima sesión que se abra.
+
 ## Comandos (con la herramienta Bash, desde la carpeta del repo)
 
+- `bitacora ver`: la vista completa de arriba.
+- `bitacora foco "<texto>"`: declara el foco de esta sesión.
+- `bitacora pasar <destino> "<texto>"`: traspasa una tarea.
 - `bitacora estado`: sesiones, archivos sin commitear de cada una, cambios sin dueño, puertos de
   desarrollo abiertos y errores del hook.
 - `bitacora mis-archivos`: los archivos de esta sesión con cambios sin commitear.

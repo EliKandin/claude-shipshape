@@ -28,6 +28,9 @@ bitacora <comando>
    - Si el trabajo quedó a medias y no conviene commitearlo, preguntarle al usuario.
    - **No pushear** salvo que el usuario lo haya pedido explícitamente a esta sesión.
 
+   - Si una tarea quedó a medias y la va a seguir otra sesión (el usuario lo dice):
+     `bitacora pasar <main|paralela-N|nueva> "<qué sigue, estado, qué falta>"` en vez de commitearla.
+
 3. **Completar la nota de la sesión** (la ruta la muestra `estado`, o vino en el aviso de la
    bitácora). Breve, en este orden: qué se hizo y por qué; commits (hash + una línea); qué quedó
    pendiente o a medias; decisiones que la main tiene que conocer. Si ya se fue anotando durante el

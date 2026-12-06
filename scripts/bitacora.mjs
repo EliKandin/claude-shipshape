@@ -291,9 +291,15 @@ function cambiosSinCommitear(arbol) {
   return resultado;
 }
 
-// Dueño de un archivo: la sesión que lo editó primero (entre las que lo tienen en su lista).
+// Dueño de un archivo: si la tarea se traspasó, quien la recibió (el último traspaso que lo incluye);
+// si no, la sesión que lo editó primero (entre las que lo tienen en su lista).
 function duenioDe(p, ruta, sesiones) {
   const clave = claveRuta(ruta);
+  const traspaso = todosLosTraspasos(p)
+    .filter((t) => t.receptor && t.archivos.some((r) => claveRuta(r) === clave))
+    .at(-1);
+  const receptor = traspaso && sesiones.find((s) => s.id === traspaso.receptor);
+  if (receptor) return receptor;
   let duenio = null;
   for (const s of sesiones) {
     const primera = archivosDe(p, s.id).find((a) => claveRuta(a.ruta) === clave);
@@ -371,6 +377,9 @@ function reglas(p, sesion) {
     `Reglas mientras haya otras sesiones abiertas en este proyecto:`,
     `- Commiteá sólo tus archivos: ${comandoCli('mis-archivos')} te los lista; agregalos por nombre (git add -- <archivos>). Están bloqueados git add -A/./-u, commit -a, stash, reset --hard, checkout/restore . y clean.`,
     `- Un archivo que tocaron dos sesiones lo commitea su dueño (la primera que lo editó). Si no sos el dueño, coordiná con él por SendMessage antes de commitear.`,
+    `- Declará en qué estás trabajando con ${comandoCli('foco "<en qué estás>"')}, y actualizalo cuando cambies de tarea. Las demás sesiones lo ven.`,
+    `- Para ver qué hace cada sesión (foco, notas, carpetas que toca): ${comandoCli('ver')}. Usalo antes de proponer algo que pueda cruzarse con otra sesión, o cuando el usuario pregunte con qué seguir.`,
+    `- Si el usuario dice que una tarea tuya la sigue otra sesión: ${comandoCli('pasar <main|paralela-N|nueva> "<qué sigue, en qué estado quedó y qué falta>"')}. Sus archivos pasan a ser de quien la recibe.`,
     `- Después de cada commit y de cada decisión o cambio grande, agregá 2 a 4 renglones a tu nota (qué hiciste, por qué, archivos principales): ${archivoNota(p, sesion.id).replace(/\\/g, '/')}`,
     `- Memorias: actualizá las de lo que trabajaste, sólo con Edit (reescribir una memoria existente con Write está bloqueado).`,
     `- Pushear y deployar lo hace la main, salvo que el usuario diga otra cosa. Nunca deployar con cambios sin commitear en la carpeta.`,
@@ -379,6 +388,93 @@ function reglas(p, sesion) {
 }
 
 const describir = (s) => `${s.etiqueta} (nombre para mensajes: ${s.nombre})`;
+
+// Carpetas (relativas al repo) donde editó una sesión, de la más reciente a la más vieja.
+function carpetasDe(p, s, maximo = 6) {
+  const carpetas = [];
+  for (const a of archivosDe(p, s.id).reverse()) {
+    const relativaDir = path.relative(p.arbol, path.dirname(a.ruta)).replace(/\\/g, '/');
+    if (relativaDir.startsWith('..')) continue; // Fuera del repo (memorias): no es dominio del código.
+    const carpeta = relativaDir || '(raíz)';
+    if (!carpetas.includes(carpeta)) carpetas.push(carpeta);
+  }
+  return carpetas.slice(0, maximo);
+}
+
+// Una sesión con su foco y las carpetas que está tocando: para saber qué zonas están ocupadas.
+function describirConFoco(p, s) {
+  const carpetas = carpetasDe(p, s);
+  return (
+    `${describir(s)} — foco: ${s.foco ? `"${s.foco.texto}"` : 'sin declarar'}` +
+    (carpetas.length ? `; toca: ${carpetas.join(', ')}` : '')
+  );
+}
+
+// Agrega un renglón con hora a la nota de una sesión (sólo la propia sesión escribe su nota).
+function anotarEnNota(p, sesion, texto) {
+  fs.mkdirSync(path.dirname(archivoNota(p, sesion.id)), { recursive: true });
+  fs.appendFileSync(archivoNota(p, sesion.id), `- ${horaCorta(ahora())} · ${texto}\n`);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Traspasos: una sesión le pasa una tarea a otra (o a la próxima que se abra)
+//
+// Quien pasa la tarea escribe el traspaso en SU archivo (traspasos/<id>.jsonl). Quien la recibe la
+// "reclama" creando traspasos/entregados/<id del traspaso> en exclusiva: así, aunque dos sesiones lo
+// vean a la vez, sólo una se la queda.
+
+const carpetaTraspasos = (p) => path.join(carpetaProyecto(p), 'traspasos');
+
+function todosLosTraspasos(p) {
+  const lista = [];
+  let nombres = [];
+  try {
+    nombres = fs.readdirSync(carpetaTraspasos(p)).filter((n) => n.endsWith('.jsonl'));
+  } catch {
+    return lista;
+  }
+  for (const n of nombres) {
+    for (const linea of fs.readFileSync(path.join(carpetaTraspasos(p), n), 'utf8').split('\n')) {
+      if (!linea) continue;
+      const t = JSON.parse(linea);
+      try {
+        t.receptor = fs.readFileSync(path.join(carpetaTraspasos(p), 'entregados', t.id), 'utf8').trim();
+      } catch {
+        t.receptor = null;
+      }
+      lista.push(t);
+    }
+  }
+  return lista.sort((a, b) => a.hora.localeCompare(b.hora));
+}
+
+// Entrega a esta sesión los traspasos dirigidos a ella que nadie reclamó todavía.
+function recibirTraspasos(p, sesion) {
+  const avisos = [];
+  for (const t of todosLosTraspasos(p)) {
+    if (t.receptor || t.de === sesion.id) continue;
+    const esParaMi = t.para === 'nueva' ? sesion.inicio > t.hora : t.para === sesion.etiqueta;
+    if (!esParaMi) continue;
+    try {
+      fs.mkdirSync(path.join(carpetaTraspasos(p), 'entregados'), { recursive: true });
+      fs.writeFileSync(path.join(carpetaTraspasos(p), 'entregados', t.id), sesion.id, { flag: 'wx' });
+    } catch {
+      continue; // Otra sesión la reclamó primero.
+    }
+    // Los archivos de la tarea pasan a la lista de esta sesión (así los ve en mis-archivos).
+    fs.mkdirSync(path.dirname(archivoArchivos(p, sesion.id)), { recursive: true });
+    for (const ruta of t.archivos) {
+      fs.appendFileSync(archivoArchivos(p, sesion.id), JSON.stringify({ hora: ahora(), ruta, herramienta: 'traspaso' }) + '\n');
+    }
+    anotarEnNota(p, sesion, `recibí de ${t.deEtiqueta}: ${t.texto}`);
+    avisos.push(
+      `TRASPASO: ${t.deEtiqueta} te pasó esta tarea: "${t.texto}". ` +
+        (t.archivos.length ? `Archivos (ahora son tuyos para commitear): ${t.archivos.map((r) => relativa(p, r)).join(', ')}. ` : '') +
+        `Leé su nota antes de seguir: ${archivoNota(p, t.de).replace(/\\/g, '/')}. Contale al usuario en una línea que la recibiste.`,
+    );
+  }
+  return avisos;
+}
 
 // Compara las otras sesiones con lo que esta sesión ya sabía y arma los avisos de lo que cambió.
 function avisosNuevos(p, sesion, sesiones, arbol) {
@@ -394,7 +490,9 @@ function avisosNuevos(p, sesion, sesiones, arbol) {
     if (s.id === sesion.id) continue;
     const viva = estaViva(s);
     const antes = vistos.sesiones[s.id];
-    if (!antes && viva) avisos.push(`Se abrió otra sesión en este proyecto: ${describir(s)}.`);
+    const foco = s.foco?.texto || null;
+    if (!antes && viva) avisos.push(`Se abrió otra sesión en este proyecto: ${describirConFoco(p, s)}.`);
+    else if (antes && viva && foco && foco !== antes.foco) avisos.push(`${s.etiqueta} ahora trabaja en: "${foco}".`);
     if (terminadas.includes(s)) {
       const suyos = archivosDe(p, s.id).filter((a) => pendientes?.has(claveRuta(a.ruta)));
       const sinCommit = [...new Set(suyos.map((a) => path.relative(arbol, a.ruta).replace(/\\/g, '/')))];
@@ -409,8 +507,9 @@ function avisosNuevos(p, sesion, sesiones, arbol) {
         );
       }
     }
-    vistos.sesiones[s.id] = { viva };
+    vistos.sesiones[s.id] = { viva, foco };
   }
+  avisos.push(...recibirTraspasos(p, sesion));
 
   // Si se fue la main y quedan paralelas, no se promueve a nadie (cambiarían sus reglas a mitad de
   // trabajo): sólo se avisa. La próxima sesión que se abra será la main.
@@ -478,7 +577,19 @@ function hook() {
   }
 
   if (evento === 'SessionStart') return alArrancar(p, sesion, nueva, entrada, otrasVivas);
-  if (evento === 'UserPromptSubmit') return contexto(evento, avisosNuevos(p, sesion, sesiones, p.arbol));
+  if (evento === 'UserPromptSubmit') {
+    const avisos = avisosNuevos(p, sesion, sesiones, p.arbol);
+    // Con otras sesiones abiertas, el foco hace falta para que las demás sepan qué zona está ocupada.
+    // Se recuerda como mucho cada 30 minutos mientras no se declare.
+    if (coordinado && !sesion.foco) {
+      const vistos = leerJson(archivoVistos(p, sesion.id), {});
+      if (!vistos.focoRecordado || Date.now() - Date.parse(vistos.focoRecordado) > 30 * 60 * 1000) {
+        avisos.push(`Todavía no declaraste tu foco: cuando sepas en qué vas a trabajar, corré ${comandoCli('foco "<en qué estás>"')}.`);
+        escribirJson(archivoVistos(p, sesion.id), { ...vistos, focoRecordado: ahora() });
+      }
+    }
+    return contexto(evento, avisos);
+  }
   if (evento === 'PreToolUse') return antesDeHerramienta(p, sesion, sesiones, otrasVivas, entrada);
   if (evento === 'PostToolUse') return despuesDeHerramienta(p, sesion, sesiones, coordinado, entrada);
 }
@@ -496,15 +607,20 @@ function alArrancar(p, sesion, nueva, entrada, otrasVivas) {
       );
     }
     marcarVistos(p, sesion);
+    textos.push(...recibirTraspasos(p, sesion));
     const extra = { additionalContext: `[Bitácora de sesiones]\n${textos.join('\n')}` };
     // El nombre sirve para que una paralela le pueda escribir a la main por SendMessage.
     if (nueva && !entrada.session_title) extra.sessionTitle = sesion.nombre;
     return responder('SessionStart', { especifico: extra });
   }
 
-  const lista = otrasVivas.map(describir).join('; ');
-  const textos = [`Bitácora activa: sos ${describir(sesion)}. Otras sesiones abiertas en este proyecto: ${lista}.`, reglas(p, sesion)];
+  const lista = otrasVivas.map((s) => describirConFoco(p, s)).join('\n  ');
+  const textos = [
+    `Bitácora activa: sos ${describir(sesion)}. Otras sesiones abiertas en este proyecto (evitá sus zonas):\n  ${lista}`,
+    reglas(p, sesion),
+  ];
   marcarVistos(p, sesion, true);
+  textos.push(...recibirTraspasos(p, sesion));
   const extra = { additionalContext: `[Bitácora de sesiones]\n${textos.join('\n')}` };
   if (nueva && !entrada.session_title) extra.sessionTitle = sesion.nombre;
   responder('SessionStart', { especifico: extra });
@@ -513,7 +629,7 @@ function alArrancar(p, sesion, nueva, entrada, otrasVivas) {
 // Al arrancar, lo que ya existe no es "nuevo" para esta sesión.
 function marcarVistos(p, sesion, reglasDadas = false) {
   const vistos = { sesiones: {}, reglasDadas };
-  for (const s of todasLasSesiones(p)) if (s.id !== sesion.id) vistos.sesiones[s.id] = { viva: estaViva(s) };
+  for (const s of todasLasSesiones(p)) if (s.id !== sesion.id) vistos.sesiones[s.id] = { viva: estaViva(s), foco: s.foco?.texto || null };
   escribirJson(archivoVistos(p, sesion.id), vistos);
 }
 
@@ -662,6 +778,79 @@ function cmdCierreHecho() {
   console.log(`[${sesion.etiqueta}] Cierre registrado.`);
 }
 
+// Declara en qué está trabajando esta sesión: lo ven las demás y queda en su nota.
+function cmdFoco(texto) {
+  const p = proyectoActual();
+  const sesion = sesionActual(p);
+  if (!sesion) return console.log('Esta sesión no está registrada en la bitácora.');
+  if (!texto) return console.log(`[${sesion.etiqueta}] Foco actual: ${sesion.foco ? `"${sesion.foco.texto}"` : 'sin declarar'}. Para cambiarlo: bitacora foco "<en qué estás>"`);
+  escribirJson(archivoSesion(p, sesion.id), { ...sesion, foco: { texto, hora: ahora() } });
+  anotarEnNota(p, sesion, `foco: ${texto}`);
+  console.log(`[${sesion.etiqueta}] Foco: "${texto}".`);
+}
+
+// Pasa una tarea de esta sesión a otra (main, paralela-N) o a la próxima sesión que se abra (nueva).
+// Los archivos de esta sesión con cambios sin commitear viajan con la tarea.
+function cmdPasar(destino, texto) {
+  const p = proyectoActual();
+  const sesion = sesionActual(p);
+  if (!sesion) return console.log('Esta sesión no está registrada en la bitácora.');
+  if (!/^(main|paralela-\d+|nueva)$/.test(destino || '') || !texto) {
+    return console.log('Uso: bitacora pasar <main|paralela-N|nueva> "<qué sigue, en qué estado quedó y qué falta>"');
+  }
+  if (destino === sesion.etiqueta) return console.log('No podés pasarte una tarea a vos misma.');
+  const sesiones = todasLasSesiones(p);
+  const archivos = pendientesDe(p, sesion, sesiones, cambiosSinCommitear(p.arbol))
+    .filter((a) => a.duenio === sesion.etiqueta)
+    .map((a) => a.ruta);
+  const traspaso = { id: crypto.randomUUID(), de: sesion.id, deEtiqueta: sesion.etiqueta, para: destino, texto, hora: ahora(), archivos };
+  fs.mkdirSync(carpetaTraspasos(p), { recursive: true });
+  fs.appendFileSync(path.join(carpetaTraspasos(p), `${sesion.id}.jsonl`), JSON.stringify(traspaso) + '\n');
+  anotarEnNota(p, sesion, `traspaso a ${destino}: ${texto}${archivos.length ? ` (archivos: ${archivos.map((r) => relativa(p, r)).join(', ')})` : ''}`);
+  const abierta = destino !== 'nueva' && sesiones.some((s) => s.etiqueta === destino && estaViva(s));
+  console.log(
+    `[${sesion.etiqueta}] Traspaso anotado para ${destino}` +
+      (destino === 'nueva' ? ': lo recibe la próxima sesión que se abra.' : abierta ? ': lo recibe en su próxima acción.' : ` (todavía no hay una sesión ${destino} abierta: lo recibe cuando exista).`) +
+      (archivos.length ? `\nArchivos que pasan con la tarea: ${archivos.map((r) => relativa(p, r)).join(', ')}` : '') +
+      `\nCompletá tu nota con el estado de la tarea si falta algo: ${archivoNota(p, sesion.id)}`,
+  );
+}
+
+// La bitácora completa en una vista: por sesión, su estado, foco, carpetas, pendientes y nota.
+// Además la guarda en BITACORA.md para abrirla a mano.
+function cmdVer() {
+  const p = proyectoActual();
+  const actual = sesionActual(p);
+  const sesiones = todasLasSesiones(p).sort((a, b) => a.inicio.localeCompare(b.inicio));
+  const cambios = cambiosSinCommitear(p.arbol);
+  const lineas = [`# Bitácora de ${path.basename(p.proyecto)} (${horaCorta(ahora())})`, ''];
+  if (!sesiones.length) lineas.push('Sin sesiones registradas.');
+  for (const s of sesiones) {
+    const viva = estaViva(s);
+    const estado = viva ? 'abierta' : s.fin ? `cerrada ${horaCorta(s.fin.hora)}` : 'murió sin aviso';
+    lineas.push(`## [${s.etiqueta}]${s.id === actual?.id ? ' (esta sesión)' : ''} · ${estado} · desde ${horaCorta(s.inicio)}${s.cierre ? ` · cierre ${horaCorta(s.cierre)}` : ''}`);
+    lineas.push(`- Foco: ${s.foco ? `${s.foco.texto} (desde ${horaCorta(s.foco.hora)})` : 'sin declarar'}`);
+    const carpetas = carpetasDe(p, s, 12);
+    if (carpetas.length) lineas.push(`- Carpetas que tocó: ${carpetas.join(', ')}`);
+    const pendientes = pendientesDe(p, s, sesiones, cambios);
+    if (pendientes.length) lineas.push(`- Sin commitear: ${pendientes.map((a) => relativa(p, a.ruta) + (a.duenio !== s.etiqueta ? ` (dueño ${a.duenio})` : '')).join(', ')}`);
+    let nota = '';
+    try {
+      nota = fs.readFileSync(archivoNota(p, s.id), 'utf8').replace(/^## .*\n+/, '').trim();
+    } catch {}
+    lineas.push('', nota || '_(nota vacía)_', '');
+  }
+  const pendientesDeTraspaso = todosLosTraspasos(p).filter((t) => !t.receptor);
+  if (pendientesDeTraspaso.length) {
+    lineas.push('## Traspasos sin recibir', ...pendientesDeTraspaso.map((t) => `- ${t.deEtiqueta} → ${t.para} (${horaCorta(t.hora)}): ${t.texto}`), '');
+  }
+  const texto = lineas.join('\n');
+  fs.mkdirSync(carpetaProyecto(p), { recursive: true });
+  fs.writeFileSync(path.join(carpetaProyecto(p), 'BITACORA.md'), texto + '\n');
+  console.log(texto);
+  console.log(`\n(Guardada en ${path.join(carpetaProyecto(p), 'BITACORA.md')})`);
+}
+
 // Puertos escuchando y el proceso de cada uno (para encontrar dev servers que quedaron vivos).
 function puertosAbiertos() {
   if (process.platform !== 'win32') {
@@ -736,6 +925,8 @@ function cmdLimpiar(forzar) {
       borrarSesion(p, s.id);
     }
   }
+  fs.rmSync(carpetaTraspasos(p), { recursive: true, force: true });
+  fs.rmSync(path.join(carpetaProyecto(p), 'BITACORA.md'), { force: true });
   console.log('Bitácora limpia.');
 }
 
@@ -750,7 +941,10 @@ try {
   else if (comando === 'apagar') cmdApagar(true);
   else if (comando === 'prender') cmdApagar(false);
   else if (comando === 'limpiar') cmdLimpiar(resto.includes('--forzar'));
-  else console.log('Uso: node bitacora.mjs hook | estado | mis-archivos | cierre-hecho | apagar | prender | limpiar [--forzar]');
+  else if (comando === 'foco') cmdFoco(resto.join(' ').trim());
+  else if (comando === 'ver') cmdVer();
+  else if (comando === 'pasar') cmdPasar(resto[0], resto.slice(1).join(' ').trim());
+  else console.log('Uso: bitacora estado | ver | foco "<texto>" | pasar <main|paralela-N|nueva> "<texto>" | mis-archivos | cierre-hecho | apagar | prender | limpiar [--forzar]');
 } catch (error) {
   anotarError(error);
   if (comando !== 'hook') console.error(error);

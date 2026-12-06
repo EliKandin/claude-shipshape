@@ -111,6 +111,35 @@ try {
   s = cli(A.pid, 'sid-a', 'mis-archivos');
   esperar('mis-archivos de A: a.txt compartido, A es dueña', s.includes('a.txt') && s.includes('sos el dueño') && !s.includes('b.txt'), s);
 
+  // 7b. Foco.
+  r = hook(B.pid, 'sid-b', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('B sin foco: se le recuerda declararlo', texto(r).includes('Todavía no declaraste tu foco'), texto(r));
+  s = cli(B.pid, 'sid-b', 'foco', 'filtros del panel de envíos');
+  esperar('B declara su foco', s.includes('Foco: "filtros del panel de envíos"'), s);
+  r = hook(A.pid, 'sid-a', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('A se entera del foco de B', texto(r).includes('paralela-1 ahora trabaja en: "filtros del panel de envíos"'), texto(r));
+  esperar('A ya recibió el recordatorio antes: no se repite', !texto(r).includes('Todavía no declaraste tu foco'), texto(r));
+
+  // 7c. Traspaso de B a la main: b.txt pasa a ser de A.
+  s = cli(B.pid, 'sid-b', 'pasar', 'main', 'terminá b.txt, falta el renglón final');
+  esperar('B anota el traspaso con b.txt', s.includes('Traspaso anotado para main') && s.includes('b.txt'), s);
+  r = hook(A.pid, 'sid-a', 'PreToolUse', { tool_name: 'Bash', tool_input: { command: 'git status' } });
+  esperar('A recibe el traspaso con b.txt y la nota de B', texto(r).includes('TRASPASO') && texto(r).includes('b.txt') && texto(r).includes('sid-b.md'), texto(r));
+  r = hook(A.pid, 'sid-a', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('El traspaso no se entrega dos veces', !texto(r).includes('TRASPASO'), texto(r));
+  s = cli(A.pid, 'sid-a', 'mis-archivos');
+  esperar('b.txt ahora es de A', /b\.txt/.test(s.split('Compartidos')[0]), s);
+  s = cli(B.pid, 'sid-b', 'mis-archivos');
+  esperar('b.txt ya no es de B (dueño main)', /b\.txt\s+\(dueño: main\)/.test(s), s);
+
+  // 7d. Traspaso a la próxima sesión que se abra.
+  s = cli(B.pid, 'sid-b', 'pasar', 'nueva', 'revisar el texto del filtro');
+  esperar('B anota un traspaso para la próxima sesión', s.includes('la próxima sesión que se abra'), s);
+
+  // 7e. Vista completa.
+  s = cli(A.pid, 'sid-a', 'ver');
+  esperar('ver muestra foco, nota con el traspaso y traspasos sin recibir', s.includes('Foco: filtros del panel de envíos') && s.includes('traspaso a main') && s.includes('Traspasos sin recibir') && s.includes('paralela-1 → nueva'), s);
+
   // 8. B muere sin cierre.
   B.kill();
   await new Promise((ok) => setTimeout(ok, 500));
@@ -123,6 +152,8 @@ try {
   const C = dormir();
   r = hook(C.pid, 'sid-c', 'SessionStart', { source: 'startup' });
   esperar('C arranca como paralela-2', texto(r).includes('paralela-2'), texto(r));
+  esperar('C recibe el traspaso para la próxima sesión', texto(r).includes('TRASPASO') && texto(r).includes('revisar el texto del filtro'), texto(r));
+  esperar('C ve a la main con su foco', texto(r).includes('main (nombre para mensajes'), texto(r));
   editar(C.pid, 'sid-c', 'c.txt');
   hook(C.pid, 'sid-c', 'SessionEnd', { reason: 'prompt_input_exit' });
   C.kill();

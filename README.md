@@ -36,6 +36,15 @@ del marketplace en `/plugin` → Marketplaces.
   `commit -a`, `stash`, `reset --hard`, `checkout/restore .`, `clean`, y reescribir entera una
   memoria de Claude (se editan por partes).
 - **Deploy**: se bloquea si hay cambios sin commitear de otra sesión, aunque ya esté cerrada.
+- **Foco**: cada sesión declara en qué está trabajando (`bitacora foco "..."`). Las demás lo ven
+  al abrirse (junto con las carpetas que toca cada una) y cuando cambia, así saben qué zonas están
+  ocupadas.
+- **Vista completa** (`bitacora ver`): estado, foco, carpetas, pendientes y nota de cada sesión, en
+  pantalla y en un `BITACORA.md`. Sirve para preguntarle a cualquier sesión con qué seguir sin
+  pisarse, o si un cambio se cruza con lo que hace otra.
+- **Traspasos** (`bitacora pasar paralela-2 "..."`): una sesión le pasa una tarea a otra, o a la
+  próxima que se abra (`nueva`). La receptora recibe el aviso con la nota de origen y los archivos
+  pendientes de la tarea pasan a ser suyos.
 - **Cierres**: `/cierre-sesion` en cada paralela (baja sus servidores, commitea lo suyo, completa su
   nota y sus memorias) y `/cierre-dia` en la main (revisa todo, deja las memorias al día, resume el
   día y limpia la bitácora).
@@ -49,6 +58,9 @@ Desde la consola de una sesión (Bash), en la carpeta del repo:
 
 | Comando | Qué hace |
 |---|---|
+| `bitacora ver` | La bitácora completa: foco, notas, carpetas y pendientes de cada sesión |
+| `bitacora foco "<texto>"` | Declara en qué está trabajando esta sesión |
+| `bitacora pasar <main\|paralela-N\|nueva> "<texto>"` | Pasa una tarea a otra sesión |
 | `bitacora estado` | Sesiones, archivos sin commitear de cada una, cambios sin dueño, puertos de desarrollo abiertos |
 | `bitacora mis-archivos` | Los archivos de esta sesión con cambios sin commitear |
 | `bitacora apagar` / `prender` | Apaga o prende la bitácora en ese repo |
