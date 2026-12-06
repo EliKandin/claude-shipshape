@@ -1,0 +1,3 @@
+# Finales de línea fijos: el atajo bin/bitacora es un script sh y se rompe con CRLF.
+* text=auto eol=lf
+*.cmd text eol=crlf

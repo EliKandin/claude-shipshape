@@ -1,0 +1,3 @@
+#!/bin/sh
+# Atajo para la consola: "bitacora <comando>" corre el script de la bitácora.
+exec node "$(dirname "$0")/../scripts/bitacora.mjs" "$@"

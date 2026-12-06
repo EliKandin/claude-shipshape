@@ -1,0 +1,47 @@
+---
+name: cierre-dia
+description: Cierre del día desde la sesión MAIN (o cualquiera, si la main ya se cerró) cuando se trabajó con sesiones paralelas (bitácora de sesiones). Revisa que no queden sesiones sin cierre, puertos abiertos ni cambios sin commitear, relee las notas de todas las sesiones, deja las memorias al día, resume el día y limpia la bitácora. Usar cuando el usuario dice "cierre del día", "cerramos el día", "/cierre-dia" o similar.
+---
+
+# Cierre del día (bitácora de sesiones paralelas)
+
+Lo hace la sesión **main**, o cualquier sesión si la main ya se cerró. Comandos de la bitácora con la herramienta **Bash**, desde la carpeta
+del repo:
+
+```bash
+bitacora <comando>
+```
+
+## Pasos
+
+1. **Estado**: `bitacora estado`. Muestra cada sesión (abierta,
+   cerrada o muerta, y si hizo su cierre), sus archivos sin commitear, los cambios que ninguna sesión
+   anotó, los puertos de procesos de desarrollo y los errores del hook.
+   - Si hay **paralelas abiertas sin cierre**: decirle al usuario cuáles y esperar a que las cierre
+     (o que diga que se siga igual). Se les puede pedir el cierre por `SendMessage`.
+   - Si el hook anotó **errores**, mencionarlo: puede haber sesiones que no quedaron registradas.
+
+2. **Puertos**: ningún dev server debería seguir escuchando. Los huérfanos de sesiones ya cerradas
+   se matan (verificar la línea de comando del PID antes). Si alguno parece del usuario, preguntar.
+
+3. **Cambios sin commitear**:
+   - De sesiones muertas o cerradas sin cierre: revisarlos (`git diff -- <archivo>`) con la nota de
+     esa sesión y proponerle al usuario commitearlos o descartarlos (descartar = papelera o
+     confirmación explícita).
+   - **Sin dueño** (hechos por consola o con el hook caído): preguntar.
+   - Los propios de la main: commitearlos normalmente.
+
+4. **Leer todas las notas** (las rutas las muestra `estado`) y el `git log` del día.
+
+5. **Memorias**: cada sesión ya actualizó las de su parte. Acá sólo:
+   - revisar que el índice (`MEMORY.md`) tenga una línea por cada memoria nueva y nada duplicado;
+   - ordenar la memoria de pendientes del proyecto con lo que dicen las notas (quitar lo hecho,
+     sumar lo nuevo);
+   - corregir contradicciones entre memorias si las notas las muestran.
+   Sólo con Edit, cambios puntuales.
+
+6. **Resumen del día** para el usuario: qué se hizo por sesión (1 o 2 líneas cada una), commits,
+   qué quedó pendiente para mañana. Push o deploy: sólo si el usuario lo pide.
+
+7. **Limpiar**: `bitacora limpiar` (se niega si quedan cambios
+   sin commitear; `--forzar` sólo con el OK del usuario).

@@ -1,0 +1,12 @@
+{
+  "name": "claude-bitacora",
+  "description": "Bitácora de sesiones paralelas de Claude Code.",
+  "owner": { "name": "EliKandin" },
+  "plugins": [
+    {
+      "name": "bitacora",
+      "source": "./",
+      "description": "Varias sesiones de Claude Code en la misma carpeta de un repo, sabiendo qué hace cada una y sin pisarse."
+    }
+  ]
+}
