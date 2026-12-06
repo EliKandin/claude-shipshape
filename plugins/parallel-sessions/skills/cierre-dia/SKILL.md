@@ -36,13 +36,17 @@ bitacora <comando>
 
 5. **Memorias**: cada sesión ya actualizó las de su parte. Acá sólo:
    - revisar que el índice (`MEMORY.md`) tenga una línea por cada memoria nueva y nada duplicado;
-   - ordenar la memoria de pendientes del proyecto con lo que dicen las notas (quitar lo hecho,
-     sumar lo nuevo);
+   - dejar al día el "dónde quedamos y qué sigue" del proyecto con lo que dicen las notas. Lo
+     pendiente que aparezca en las notas y no esté anotado: como issue si el repo usa el plugin
+     `backlog`; si no, en la memoria de pendientes del proyecto (quitando lo hecho);
    - corregir contradicciones entre memorias si las notas las muestran.
    Sólo con Edit, cambios puntuales.
 
-6. **Resumen del día** para el usuario: qué se hizo por sesión (1 o 2 líneas cada una), commits,
+6. **Pendientes**: si el plugin `backlog` está instalado y el repo lo usa, `pendientes ver --hoy`
+   (issues abiertos y cerrados hoy) y sumarlo al resumen.
+
+7. **Resumen del día** para el usuario: qué se hizo por sesión (1 o 2 líneas cada una), commits,
    qué quedó pendiente para mañana. Push o deploy: sólo si el usuario lo pide.
 
-7. **Limpiar**: `bitacora limpiar` (se niega si quedan cambios
+8. **Limpiar**: `bitacora limpiar` (se niega si quedan cambios
    sin commitear; `--forzar` sólo con el OK del usuario).

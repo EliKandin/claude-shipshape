@@ -1,12 +1,17 @@
 {
-  "name": "claude-bitacora",
-  "description": "Bitácora de sesiones paralelas de Claude Code.",
+  "name": "shipshape",
+  "description": "Infra de trabajo para Claude Code: sesiones paralelas coordinadas y pendientes en GitHub Issues.",
   "owner": { "name": "EliKandin" },
   "plugins": [
     {
-      "name": "bitacora",
-      "source": "./",
-      "description": "Varias sesiones de Claude Code en la misma carpeta de un repo, sabiendo qué hace cada una y sin pisarse."
+      "name": "parallel-sessions",
+      "source": "./plugins/parallel-sessions",
+      "description": "Bitácora de sesiones paralelas: varias sesiones en la misma carpeta de un repo, sabiendo qué hace cada una y sin pisarse."
+    },
+    {
+      "name": "backlog",
+      "source": "./plugins/backlog",
+      "description": "Pendientes en GitHub Issues: etiquetas estándar, resumen priorizado y reglas para anotar y cerrar lo que surge."
     }
   ]
 }

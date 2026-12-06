@@ -37,7 +37,8 @@ bitacora <comando>
    día, sólo completar lo que falte.
 
 4. **Memorias**: actualizar las memorias de lo que trabajó esta sesión, sólo con Edit (cambios
-   puntuales). Lo pendiente que surgió va a la memoria de pendientes del proyecto, si existe.
+   puntuales). Lo pendiente que surgió y no se anotó: como issue si el repo usa el plugin `backlog`
+   (`pendientes ver` lo dice); si no, en la memoria de pendientes del proyecto, si existe.
 
 5. **Marcar el cierre**: `bitacora cierre-hecho`.
 

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Atajo para la consola: "pendientes <comando>" corre el script de pendientes.
+exec node "$(dirname "$0")/../scripts/pendientes.mjs" "$@"
