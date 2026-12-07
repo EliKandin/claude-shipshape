@@ -292,7 +292,7 @@ try {
   s = cliCon(F.pid, 'sid-f', '## Resumen del día\nx', 'archivar');
   esperar('archivar se niega si faltan resúmenes', s.includes('Faltan resúmenes de') && s.includes('main 1 (sid-a)') && s.includes('paralela-1') && !s.includes('paralela-3'), s);
   cliCon(F.pid, 'sid-f', 'Trabajó en a.txt y b.txt.', 'resumen', '--de', 'sid-a', '--desde-transcript');
-  cliCon(F.pid, 'sid-f', 'Filtros del panel de envíos.', 'resumen', '--de', 'sid-b', '--desde-transcript');
+  cliCon(F.pid, 'sid-f', '### paralela-1 · filtros\n\nFiltros del panel de envíos.', 'resumen', '--de', 'sid-b', '--desde-transcript');
   cliCon(F.pid, 'sid-f', 'Dejó c.txt sin commitear.', 'resumen', '--de', 'sid-c', '--desde-transcript');
   s = cliCon(F.pid, 'sid-f', 'Probé el registro del día.', 'resumen');
   esperar('resumen propio', s.includes('Resumen guardado para main (sid-f'), s);
@@ -305,6 +305,7 @@ try {
   esperar('archivo del día: encabezado, resumen y conexiones', md.startsWith(`---\nfecha: ${HOY}\n`) && md.includes('## Resumen del día\n\nSe probó todo.') && md.includes('## Conexiones\n\nA y F tocaron lo mismo.'), md);
   esperar('archivo del día: dos mains numeradas, la que cerró el día', /### main 1 · \d\d:\d\d–\d\d:\d\d · terminó sin cierre/.test(md) && /### main 2 · [^\n]* · cerró el día/.test(md), md);
   esperar('archivo del día: resúmenes armados desde el transcript, marcados', md.includes('> Resumen armado por main desde el transcript') && md.includes('Filtros del panel de envíos.'), md);
+  esperar('archivo del día: los títulos de un resumen pasan a negrita', md.includes('**paralela-1 · filtros**') && !md.includes('### paralela-1 · filtros'), md);
   esperar('archivo del día: notas completas y la sesión sin actividad', md.includes('**Notas**') && md.includes('decidimos guardar los resúmenes') && /### paralela-3 · \d\d:\d\d · se abrió sin actividad/.test(md), md);
   esperar('archivo del día: commits con la sesión que los hizo', md.includes('## Commits del día') && md.includes('cambio en f.txt (main 2)'), md);
   s = cliCon(F.pid, 'sid-f', '## Resumen del día\nOtra vez.', 'archivar', HOY);
@@ -319,7 +320,13 @@ try {
   s = cli(F.pid, 'sid-f', 'estado');
   esperar('Después de limpiar: ayer intacto, de hoy sólo la abierta', !s.includes('[paralela-1]') && s.includes('(sid-f)') && s.includes('(sid-e)'), s);
 
-  // 18. La sesión sigue trabajando después del cierre: el día aparece con novedades.
+  // 18. Después del cierre, editar una memoria (fuera del repo) no es una novedad del día; anotar en
+  // la nota sí.
+  const memoriaF = path.join(MEMORIA_CONFIGURADA, 'estado.md');
+  fs.writeFileSync(memoriaF, 'estado\n');
+  hook(F.pid, 'sid-f', 'PostToolUse', { tool_name: 'Edit', tool_input: { file_path: memoriaF } });
+  s = cli(F.pid, 'sid-f', 'dias');
+  esperar('Editar una memoria después del cierre no deja el día con novedades', s.includes('No hay días sin cerrar') || !s.includes(`${HOY} (hoy)`), s);
   cli(F.pid, 'sid-f', 'nota', 'algo más después del cierre');
   s = cli(F.pid, 'sid-f', 'dias');
   esperar('dias: hoy, cerrado con novedades', s.includes(`${HOY} (hoy) · 1 sesión · cerrado, con novedades después del cierre`), s);
@@ -334,11 +341,14 @@ try {
   esperar('Pasada la medianoche, el renglón de la nota lleva la fecha', s.includes(`- ${HOY.slice(8, 10)}/${HOY.slice(5, 7)} `) && s.includes('sigo después de la medianoche'), s);
   fs.rmSync(path.join(REPO, '.claude', 'settings.local.json'));
   cliCon(G.pid, 'sid-g', 'Siguió de noche.', 'resumen');
-  s = cliCon(G.pid, 'sid-g', '## Resumen del día\nAyer.', 'archivar', AYER);
+  cli(G.pid, 'sid-g', 'cierre-hecho');
+  // Archiva otra sesión (F, de hoy) mientras G, que ya hizo su cierre, sigue abierta.
+  s = cliCon(F.pid, 'sid-f', '## Resumen del día\nAyer.', 'archivar', AYER);
   const archivoAyer = path.join(MEMORIA_ESTANDAR, 'resumenes', `${AYER}.md`);
   esperar('Sin autoMemoryDirectory: carpeta estándar y aviso', s.includes('no tiene autoMemoryDirectory') && fs.existsSync(archivoAyer), s);
   md = fs.existsSync(archivoAyer) ? fs.readFileSync(archivoAyer, 'utf8') : '';
   esperar('El archivo de ayer tiene la sesión que pasó la medianoche', md.includes('Siguió de noche.') && md.includes('### main · ') && md.includes('se abrió sin actividad'), md);
+  esperar('Una sesión abierta que ya hizo su cierre no figura como "abierta"', /### paralela-\d+ · [^\n]* · hizo su cierre \(seguía abierta\)/.test(md), md);
 
   // 20. Limpieza automática: al abrir una sesión sola, se borran las terminadas de días archivados
   // sin novedades; la que siguió trabajando después del cierre se queda.

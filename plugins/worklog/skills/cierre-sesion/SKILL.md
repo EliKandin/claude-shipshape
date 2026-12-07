@@ -43,6 +43,8 @@ bitacora <comando>
    hecho (qué se commiteó, qué quedó a medias), manda la nota: se escribió en el momento.
    - Contenido, breve y en este orden: qué se hizo y por qué; decisiones importantes; qué quedó
      pendiente o a medias; lo que la main tiene que saber.
+   - Sin títulos (`#`): el resumen va adentro de la sección de la sesión en el archivo del día. Para
+     separar partes, negrita.
    - Nunca copiar valores de secretos ni credenciales, aunque estén en la conversación.
    - Guardarlo con la entrada estándar:
      ```bash

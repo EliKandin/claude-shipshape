@@ -56,7 +56,8 @@ bitacora <comando>
      EOF
      ```
    - Formato de cada resumen: qué se hizo y por qué; decisiones importantes; qué quedó pendiente o a
-     medias. Nunca copiar valores de secretos ni credenciales, aunque estén en la conversación.
+     medias. Sin títulos (`#`; para separar partes, negrita). Nunca copiar valores de secretos ni
+     credenciales, aunque estén en la conversación.
 
 7. **Memorias**: cada sesión ya actualizó las de su parte. Acá sólo:
    - revisar que el índice (`MEMORY.md`) tenga una línea por cada memoria nueva y nada duplicado;

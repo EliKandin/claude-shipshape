@@ -48,19 +48,27 @@ function ultimaActividad(p, s) {
   return new Date(Math.max(...marcas.filter(Boolean))).toISOString();
 }
 
-// ¿La sesión siguió trabajando después de que su día quedó archivado? (anotó, editó o rehízo su resumen)
+// ¿La sesión siguió trabajando después de que su día quedó archivado? Anotó en su nota, rehízo su
+// resumen o editó archivos del repo. Editar memorias (fuera del repo) no cuenta: el archivo del día no
+// las registra, y el cierre del día suele terminar justamente dejándolas al día.
 export function novedadesTrasArchivo(p, s) {
   if (!s.archivada) return false;
   const despues = Date.parse(s.archivada);
-  return [archivoNota(p, s.id), archivoArchivos(p, s.id), archivoResumen(p, s.id)].some((a) => modificado(a) > despues);
+  if ([archivoNota(p, s.id), archivoResumen(p, s.id)].some((a) => modificado(a) > despues)) return true;
+  const repo = claveRuta(p.arbol) + '/';
+  return archivosDe(p, s.id).some((a) => Date.parse(a.hora) > despues && claveRuta(a.ruta).startsWith(repo));
 }
 
 const pendienteDeArchivar = (p, s) => !s.archivada || novedadesTrasArchivo(p, s);
 
 function estadoDe(s) {
-  if (estaViva(s)) return 'abierta';
+  if (estaViva(s)) return s.cierre ? 'hizo su cierre (seguía abierta)' : 'abierta';
   return s.cierre ? 'terminó con cierre' : 'terminó sin cierre';
 }
+
+// El resumen de una sesión va adentro de su sección del archivo del día: sus títulos (# ...) se pasan
+// a negrita para que no aparezcan como secciones o sesiones nuevas.
+const sinTitulos = (texto) => texto.replace(/^#{1,6}\s+(.+?)\s*#*\s*$/gm, '**$1**');
 
 // Nombres para mostrar las sesiones de un día: si ese día hubo más de una main (una se cerró y se
 // abrió otra), se numeran por orden de inicio: main 1, main 2.
@@ -476,7 +484,7 @@ export function cmdArchivar(fecha) {
     const resumen = resumenDe(p, s.id);
     md.push(`### ${nombre} · ${horaCorta(s.inicio)}–${fin} · ${estado}`, '');
     if (resumen.desdeTranscript) md.push(`> Resumen armado por ${resumen.autor || 'otra sesión'} desde el transcript (la sesión no hizo su cierre).`, '');
-    md.push(resumen.texto.trim(), '', '**Notas**', '', leerNota(p, s.id) || '_(sin notas)_', '');
+    md.push(sinTitulos(resumen.texto.trim()), '', '**Notas**', '', leerNota(p, s.id) || '_(sin notas)_', '');
   }
   const commits = commitsDelDia(p, dia, sesiones, nombres);
   md.push('## Commits del día', '', commits.length ? commits.join('\n') : '_(ninguno)_', '');
