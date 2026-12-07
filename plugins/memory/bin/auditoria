@@ -1,0 +1,3 @@
+#!/bin/sh
+# Atajo para la consola: "auditoria <comando>" corre la auditoría mecánica de memoria y docs.
+exec node "$(dirname "$0")/../scripts/auditoria.mjs" "$@"

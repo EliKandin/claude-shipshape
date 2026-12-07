@@ -1,7 +1,10 @@
 {
   "name": "shipshape",
-  "description": "Infra de trabajo para Claude Code: sesiones paralelas coordinadas, pendientes en GitHub Issues y memoria sincronizada entre máquinas.",
-  "owner": { "name": "Elias Kandin", "url": "https://github.com/EliKandin" },
+  "description": "Infra de trabajo para Claude Code: sesiones paralelas coordinadas, pendientes en GitHub Issues, memoria sincronizada entre máquinas y la plantilla de conocimiento de cada proyecto con su auditoría.",
+  "owner": {
+    "name": "Elias Kandin",
+    "url": "https://github.com/EliKandin"
+  },
   "plugins": [
     {
       "name": "parallel-sessions",
@@ -17,6 +20,11 @@
       "name": "memory-sync",
       "source": "./plugins/memory-sync",
       "description": "Sincroniza la memoria de Claude (CLAUDE.md global y la de cada proyecto) entre máquinas con un repo privado de git."
+    },
+    {
+      "name": "memory",
+      "source": "./plugins/memory",
+      "description": "Plantilla de conocimiento de cada proyecto (CLAUDE.md + docs/ en el repo) y su auditoría: corrige solo lo que quedó viejo, informa antes lo que llama la atención y pide decisión en lo demás."
     }
   ]
 }

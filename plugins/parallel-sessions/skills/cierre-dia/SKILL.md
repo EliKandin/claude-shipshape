@@ -42,14 +42,18 @@ bitacora <comando>
    - corregir contradicciones entre memorias si las notas las muestran.
    Sólo con Edit, cambios puntuales.
 
-6. **Pendientes**: si el plugin `backlog` está instalado y el repo lo usa, `pendientes ver --hoy`
+6. **Docs al día**: si el plugin `memory` está instalado, `auditoria revisar --rapido`: lista los
+   docs cuyo código cambió hoy y no se actualizaron. Si los hay, actualizarlos (o, si no es obvio
+   qué cambiar, mencionarlo en el resumen para el próximo `/auditar`).
+
+7. **Pendientes**: si el plugin `backlog` está instalado y el repo lo usa, `pendientes ver --hoy`
    (issues abiertos y cerrados hoy) y sumarlo al resumen.
 
-7. **Resumen del día** para el usuario: qué se hizo por sesión (1 o 2 líneas cada una), commits,
+8. **Resumen del día** para el usuario: qué se hizo por sesión (1 o 2 líneas cada una), commits,
    qué quedó pendiente para mañana. Push o deploy: sólo si el usuario lo pide.
 
-8. **Limpiar**: `bitacora limpiar` (se niega si quedan cambios
+9. **Limpiar**: `bitacora limpiar` (se niega si quedan cambios
    sin commitear; `--forzar` sólo con el OK del usuario).
 
-9. **Memoria**: si el plugin `memory-sync` está instalado, `memoria subir` para que las memorias
+10. **Memoria**: si el plugin `memory-sync` está instalado, `memoria subir` para que las memorias
    actualizadas hoy lleguen a las otras máquinas. Si falla, decirlo.
