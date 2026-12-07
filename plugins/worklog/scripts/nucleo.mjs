@@ -1,0 +1,435 @@
+// Núcleo de la bitácora: lo que necesitan tanto el registro del día como la coordinación entre
+// sesiones. Rutas de los datos, proyecto (a qué repo pertenece una carpeta), sesiones (registro, rol,
+// si siguen vivas), archivos que tocó cada una, su nota y los cambios sin commitear del repo.
+//
+// Los datos van a ~/.claude/bitacora/ (fuera de los repos y fuera de la carpeta del plugin, así
+// sobreviven a sus actualizaciones).
+
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+// ---------------------------------------------------------------------------------------------
+// Rutas base
+
+export const RAIZ = path.join(os.homedir(), '.claude', 'bitacora');
+const DATOS = path.join(RAIZ, 'datos');
+const CACHE = path.join(RAIZ, 'cache');
+export const ERRORES = path.join(RAIZ, 'errores.log');
+// El script de entrada (el que corren los hooks y el comando `bitacora`).
+const SCRIPT = fileURLToPath(new URL('./bitacora.mjs', import.meta.url));
+
+// ---------------------------------------------------------------------------------------------
+// Utilidades generales
+
+export const ahora = () => new Date().toISOString();
+export const horaCorta = (iso) => new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
+// Día local (AAAA-MM-DD) de un momento: los días se cuentan en la zona horaria de la máquina.
+export const fechaLocal = (iso = ahora()) => new Date(iso).toLocaleDateString('sv-SE');
+export const fechaValida = (valor) => typeof valor === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(valor) && !Number.isNaN(Date.parse(valor));
+
+// Clave de comparación de una ruta: barras normales y minúsculas (Windows no distingue mayúsculas).
+export const claveRuta = (p) => path.resolve(p).replace(/\\/g, '/').toLowerCase();
+export const conBarras = (ruta) => ruta.replace(/\\/g, '/');
+
+export function leerJson(archivo, porDefecto = null) {
+  try {
+    return JSON.parse(fs.readFileSync(archivo, 'utf8'));
+  } catch {
+    return porDefecto;
+  }
+}
+
+// Escribe un JSON entero de una vez (archivo temporal + renombrar) para que nadie lea uno a medias.
+export function escribirJson(archivo, datos) {
+  fs.mkdirSync(path.dirname(archivo), { recursive: true });
+  const temporal = `${archivo}.${process.pid}.tmp`;
+  fs.writeFileSync(temporal, JSON.stringify(datos, null, 1));
+  fs.renameSync(temporal, archivo);
+}
+
+export function anotarError(error) {
+  try {
+    fs.mkdirSync(RAIZ, { recursive: true });
+    fs.appendFileSync(ERRORES, `${ahora()} ${error?.stack || error}\n`);
+  } catch {
+    // Si ni siquiera se puede anotar el error, no hay nada más que hacer.
+  }
+}
+
+export function git(carpeta, ...argumentos) {
+  return execFileSync('git', ['-C', carpeta, ...argumentos], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+    windowsHide: true,
+  });
+}
+
+// Un proceso existe si se le puede "mandar" la señal 0 (no hace nada, sólo comprueba).
+function procesoVivo(pid) {
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+}
+
+// Fecha de modificación de un archivo (en milisegundos), o 0 si no existe.
+export function modificado(archivo) {
+  try {
+    return fs.statSync(archivo).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Proyecto: a qué repo pertenece una carpeta
+
+// Devuelve { arbol, proyecto, clave } o null si la carpeta no está en un repo git.
+//   arbol    = la carpeta de trabajo (cambia entre worktrees)
+//   proyecto = el repo principal (es el mismo para todos sus worktrees)
+// Se guarda en caché por carpeta para no correr git en cada evento.
+export function proyectoDe(carpeta) {
+  const archivoCache = path.join(CACHE, crypto.createHash('sha1').update(claveRuta(carpeta)).digest('hex') + '.json');
+  const guardado = leerJson(archivoCache);
+  if (guardado && fs.existsSync(guardado.arbol)) return guardado;
+
+  let salida;
+  try {
+    salida = git(carpeta, 'rev-parse', '--show-toplevel', '--git-common-dir').trim().split(/\r?\n/);
+  } catch {
+    return null;
+  }
+  const arbol = path.resolve(salida[0]);
+  const comun = path.resolve(carpeta, salida[1]);
+  const proyecto = path.basename(comun) === '.git' ? path.dirname(comun) : comun;
+  const resultado = { arbol, proyecto, clave: proyecto.replace(/[^A-Za-z0-9]/g, '-') };
+  try {
+    escribirJson(archivoCache, resultado);
+  } catch (error) {
+    anotarError(error);
+  }
+  return resultado;
+}
+
+export const carpetaProyecto = (p) => path.join(DATOS, p.clave);
+export const relativa = (p, ruta) => conBarras(path.relative(p.arbol, ruta));
+
+// ---------------------------------------------------------------------------------------------
+// Sesiones
+//
+// Cada sesión tiene sus propios archivos: su registro (sesiones/<id>.json), los archivos que tocó
+// (archivos/<id>.jsonl), su nota (notas/<id>.md), su resumen (resumenes/<id>.json) y sus traspasos
+// (traspasos/<id>.jsonl). Cada sesión escribe SÓLO lo suyo, así dos sesiones nunca escriben el mismo
+// archivo a la vez. Leer lo de las otras sí está permitido.
+//
+// El id de un registro es el primer session_id de la sesión. Un /clear cambia el session_id pero no
+// el proceso, y un --resume reabre el mismo session_id en otro proceso: en los dos casos se sigue
+// usando el mismo registro (campo `sids`).
+//
+// Una sesión pertenece al día (local) en que arrancó, aunque pase la medianoche. Sus datos se borran
+// recién después de quedar archivados en el resumen de ese día.
+
+const carpetaSesiones = (p) => path.join(carpetaProyecto(p), 'sesiones');
+export const archivoSesion = (p, id) => path.join(carpetaSesiones(p), `${id}.json`);
+export const archivoArchivos = (p, id) => path.join(carpetaProyecto(p), 'archivos', `${id}.jsonl`);
+export const archivoNota = (p, id) => path.join(carpetaProyecto(p), 'notas', `${id}.md`);
+export const archivoVistos = (p, id) => path.join(carpetaProyecto(p), 'vistos', `${id}.json`);
+export const archivoResumen = (p, id) => path.join(carpetaProyecto(p), 'resumenes', `${id}.json`);
+export const carpetaTraspasos = (p) => path.join(carpetaProyecto(p), 'traspasos');
+
+export function todasLasSesiones(p) {
+  let nombres = [];
+  try {
+    nombres = fs.readdirSync(carpetaSesiones(p)).filter((n) => n.endsWith('.json'));
+  } catch {
+    return [];
+  }
+  return nombres
+    .map((n) => leerJson(path.join(carpetaSesiones(p), n)))
+    .filter(Boolean)
+    .sort((a, b) => a.inicio.localeCompare(b.inicio));
+}
+
+// Viva = su proceso de Claude Code sigue existiendo. El aviso de fin (SessionEnd) NO cuenta: Claude
+// Code lo puede disparar sin que el proceso se cierre (por ejemplo, al cambiar de sesión desde el
+// IDE). El aviso sólo dice si cerró prolijo.
+export const estaViva = (s) => procesoVivo(s.pid);
+
+// El día al que pertenece una sesión: el día local en que arrancó.
+export const diaDe = (s) => fechaLocal(s.inicio);
+
+// Id corto para mostrar y para nombrar una sesión en los comandos (alcanza con el comienzo del id).
+export const idCorto = (s) => s.id.slice(0, 8);
+
+// Cambia campos del registro de una sesión releyéndolo justo antes, para no pisar lo que haya
+// escrito otro proceso en el medio. Devuelve el registro actualizado.
+export function actualizarSesion(p, id, cambios) {
+  const actual = leerJson(archivoSesion(p, id));
+  if (!actual) return null;
+  const nuevo = { ...actual, ...(typeof cambios === 'function' ? cambios(actual) : cambios) };
+  escribirJson(archivoSesion(p, id), nuevo);
+  return nuevo;
+}
+
+// Log de eventos del proyecto (aperturas, cierres, registros, borrados): para poder diagnosticar con
+// datos qué pasó. Cuando pasa de ~200 KB se queda con la segunda mitad.
+export function registrarEvento(p, texto) {
+  try {
+    const archivo = path.join(carpetaProyecto(p), 'eventos.log');
+    fs.mkdirSync(path.dirname(archivo), { recursive: true });
+    fs.appendFileSync(archivo, `${ahora()} ${texto}\n`);
+    const tamano = fs.statSync(archivo).size;
+    if (tamano > 200 * 1024) fs.writeFileSync(archivo, fs.readFileSync(archivo, 'utf8').slice(Math.floor(tamano / 2)));
+  } catch {
+    // El log nunca frena nada.
+  }
+}
+
+export function archivosDe(p, id) {
+  try {
+    return fs
+      .readFileSync(archivoArchivos(p, id), 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => JSON.parse(l));
+  } catch {
+    return [];
+  }
+}
+
+// Anota un archivo en la lista de la sesión (siempre, aunque haya una sola sesión: si después se abre
+// otra, la lista tiene que estar completa desde el principio).
+export function anotarArchivo(p, sesion, ruta, herramienta) {
+  fs.mkdirSync(path.dirname(archivoArchivos(p, sesion.id)), { recursive: true });
+  fs.appendFileSync(archivoArchivos(p, sesion.id), JSON.stringify({ hora: ahora(), ruta: path.resolve(ruta), herramienta }) + '\n');
+}
+
+// Carpetas (relativas al repo) donde editó una sesión, de la más reciente a la más vieja.
+export function carpetasDe(p, s, maximo = 6) {
+  const carpetas = [];
+  for (const a of archivosDe(p, s.id).reverse()) {
+    const relativaDir = conBarras(path.relative(p.arbol, path.dirname(a.ruta)));
+    if (relativaDir.startsWith('..')) continue; // Fuera del repo (memorias): no es dominio del código.
+    const carpeta = relativaDir || '(raíz)';
+    if (!carpetas.includes(carpeta)) carpetas.push(carpeta);
+  }
+  return carpetas.slice(0, maximo);
+}
+
+// Busca el registro de la sesión actual: por session_id, o (tras un /clear) por el mismo proceso.
+export function buscarSesion(sesiones, sid, pid) {
+  return (
+    sesiones.find((s) => s.sids.includes(sid)) ||
+    sesiones.find((s) => s.pid && s.pid === pid && procesoVivo(pid)) ||
+    null
+  );
+}
+
+// Busca una sesión por su id o el comienzo de su id (lo que muestran `dias` y `ver`).
+export function sesionPorRef(p, ref) {
+  if (!ref) return null;
+  const candidatas = todasLasSesiones(p).filter((s) => s.id.startsWith(ref) || s.sids.includes(ref));
+  return candidatas.length === 1 ? candidatas[0] : null;
+}
+
+// Toma un candado corto (archivo creado en exclusiva) para que dos sesiones que arrancan juntas no
+// se asignen el mismo rol. Si el candado quedó colgado más de 10 s, se considera abandonado.
+function conCandado(p, funcion) {
+  const candado = path.join(carpetaProyecto(p), 'rol.lock');
+  fs.mkdirSync(carpetaProyecto(p), { recursive: true });
+  const limite = Date.now() + 3000;
+  for (;;) {
+    try {
+      fs.closeSync(fs.openSync(candado, 'wx'));
+      break;
+    } catch {
+      try {
+        if (Date.now() - fs.statSync(candado).mtimeMs > 10000) fs.rmSync(candado, { force: true });
+      } catch {}
+      if (Date.now() > limite) break; // Sin candado: seguimos igual (mejor un rol repetido que trabar).
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
+  try {
+    return funcion();
+  } finally {
+    fs.rmSync(candado, { force: true });
+  }
+}
+
+// Registra la sesión (o la retoma) y le asigna rol: la primera viva del proyecto es la "main"; las
+// que llegan mientras hay una main viva son "paralela N", con N creciente.
+export function registrarSesion(p, sid, pid, arbol) {
+  return conCandado(p, () => {
+    const sesiones = todasLasSesiones(p);
+    let sesion = buscarSesion(sesiones, sid, pid);
+    const otrasVivas = sesiones.filter((s) => s !== sesion && estaViva(s));
+    const hayMain = otrasVivas.some((s) => s.rol === 'main');
+
+    if (sesion && sesion.pid === pid) {
+      // La misma sesión de siempre, en el mismo proceso (compactación, /clear, o un aviso de fin que
+      // no cerró el proceso): sólo suma el session_id nuevo y borra el fin si lo tenía.
+      if (!sesion.sids.includes(sid)) sesion.sids.push(sid);
+      if (sesion.fin) registrarEvento(p, `${sesion.etiqueta} sigue viva después de un aviso de fin (${sesion.fin.motivo})`);
+      sesion.fin = null;
+      escribirJson(archivoSesion(p, sesion.id), sesion);
+      return { sesion, nueva: false };
+    }
+
+    const numeroSiguiente = Math.max(0, ...sesiones.map((s) => s.numero || 0)) + 1;
+    const rol = hayMain ? 'paralela' : 'main';
+    // Una sesión retomada (--resume) conserva su número si era paralela y vuelve como paralela.
+    const numero = rol === 'main' ? 0 : sesion?.rol === 'paralela' ? sesion.numero : numeroSiguiente;
+    const etiqueta = rol === 'main' ? 'main' : `paralela-${numero}`;
+    const nombreProyecto = path.basename(p.proyecto).toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
+    sesion = {
+      ...(sesion || { id: sid, sids: [sid], inicio: ahora(), coordinada: false, cierre: null, transcripts: {}, commits: [] }),
+      rol,
+      numero,
+      etiqueta,
+      nombre: `${nombreProyecto}-${etiqueta}`,
+      pid,
+      arbol,
+      fin: null,
+      ultima: ahora(),
+    };
+    if (!sesion.sids.includes(sid)) sesion.sids.push(sid);
+    escribirJson(archivoSesion(p, sesion.id), sesion);
+    registrarEvento(p, `registro: ${etiqueta} (sesión ${sid}, proceso ${pid}; otras vivas: ${otrasVivas.map((s) => `${s.etiqueta}/${s.pid}`).join(', ') || 'ninguna'})`);
+    return { sesion, nueva: true };
+  });
+}
+
+// Borra todos los datos de una sesión. Sus traspasos se conservan mientras alguno no se haya
+// entregado (la tarea todavía tiene que llegarle a alguien).
+export function borrarSesion(p, id) {
+  for (const archivo of [archivoSesion(p, id), archivoArchivos(p, id), archivoNota(p, id), archivoVistos(p, id), archivoResumen(p, id)]) {
+    fs.rmSync(archivo, { force: true });
+  }
+  const traspasos = path.join(carpetaTraspasos(p), `${id}.jsonl`);
+  let lineas = [];
+  try {
+    lineas = fs.readFileSync(traspasos, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  } catch {
+    return;
+  }
+  const entregado = (t) => fs.existsSync(path.join(carpetaTraspasos(p), 'entregados', t.id));
+  if (lineas.every(entregado)) {
+    for (const t of lineas) fs.rmSync(path.join(carpetaTraspasos(p), 'entregados', t.id), { force: true });
+    fs.rmSync(traspasos, { force: true });
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Nota de la sesión: renglones con hora que escribe la propia sesión (sólo ella escribe la suya).
+
+export function anotarEnNota(p, sesion, texto) {
+  const hora = ahora();
+  // Si la sesión pasó la medianoche, el renglón lleva también la fecha.
+  const cuando = fechaLocal(hora) === diaDe(sesion) ? horaCorta(hora) : `${fechaLocal(hora).slice(5).split('-').reverse().join('/')} ${horaCorta(hora)}`;
+  fs.mkdirSync(path.dirname(archivoNota(p, sesion.id)), { recursive: true });
+  fs.appendFileSync(archivoNota(p, sesion.id), `- ${cuando} · ${String(texto).replace(/\s*\n\s*/g, ' ').trim()}\n`);
+}
+
+// Los renglones de la nota de una sesión, como texto (sin el encabezado que llevaban las notas viejas).
+export function leerNota(p, id) {
+  try {
+    return fs
+      .readFileSync(archivoNota(p, id), 'utf8')
+      .split('\n')
+      .filter((l) => l.trim() && !l.startsWith('## '))
+      .join('\n');
+  } catch {
+    return '';
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Git: cambios sin commitear y comandos
+
+// Devuelve un Map (clave de ruta → ruta original) con cada archivo modificado, nuevo o borrado del árbol.
+export function cambiosSinCommitear(arbol) {
+  const resultado = new Map();
+  let salida = '';
+  try {
+    salida = git(arbol, 'status', '--porcelain=v1', '-z', '--untracked-files=all');
+  } catch {
+    return resultado;
+  }
+  const partes = salida.split('\0');
+  for (let i = 0; i < partes.length; i++) {
+    const linea = partes[i];
+    if (linea.length < 4) continue;
+    const estado = linea.slice(0, 2);
+    const ruta = path.join(arbol, linea.slice(3));
+    resultado.set(claveRuta(ruta), ruta);
+    if (estado.includes('R') || estado.includes('C')) i++; // El renombre trae además la ruta vieja.
+  }
+  return resultado;
+}
+
+// Parte un comando de consola en invocaciones de git: [{ sub, args }]. Respeta comillas (así el
+// mensaje de un commit nunca se confunde con un comando) y separa por ; | && || y saltos de línea.
+export function invocacionesDeGit(comando) {
+  const tokens = String(comando).match(/"(?:[^"\\]|\\.)*"|'[^']*'|&&|\|\||[;|\n]|[^\s;|&]+/g) || [];
+  const tramos = [[]];
+  for (const t of tokens) {
+    if (/^(&&|\|\||[;|\n])$/.test(t)) tramos.push([]);
+    else tramos.at(-1).push(t.replace(/^(["'])([\s\S]*)\1$/, '$2'));
+  }
+  const resultado = [];
+  for (const tramo of tramos) {
+    let i = tramo.findIndex((t) => /(^|[\\/])git(\.exe)?$/i.test(t));
+    if (i < 0) continue;
+    i++;
+    // Opciones globales de git antes del subcomando (-C carpeta, -c clave=valor, --no-pager, ...).
+    while (i < tramo.length && tramo[i].startsWith('-')) {
+      if (['-C', '-c', '--git-dir', '--work-tree', '--namespace'].includes(tramo[i])) i++;
+      i++;
+    }
+    if (i < tramo.length) resultado.push({ sub: tramo[i], args: tramo.slice(i + 1) });
+  }
+  return resultado;
+}
+
+export const esCommit = (comando) => invocacionesDeGit(comando).some((g) => g.sub === 'commit');
+
+// ---------------------------------------------------------------------------------------------
+// Salida de los hooks y de los comandos
+
+export function responder(evento, especifico = {}) {
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: evento, ...especifico } }));
+}
+
+// Avisos para la sesión, marcados para que Claude sepa de dónde vienen.
+export function contexto(evento, textos) {
+  if (textos.length) responder(evento, { additionalContext: `[Bitácora de sesiones]\n${textos.join('\n')}` });
+}
+
+// Cómo correr un comando de la bitácora desde la consola Bash de la sesión. `bitacora` está en el PATH
+// de Bash cuando viene del plugin; la ruta completa sirve siempre.
+export const comandoCli = (sub) => `\`bitacora ${sub}\` (o \`node "${conBarras(SCRIPT)}" ${sub}\`)`;
+
+export function proyectoActual() {
+  const p = proyectoDe(process.cwd());
+  if (!p) {
+    console.log('Esta carpeta no está en un repo git: la bitácora no aplica.');
+    process.exit(1);
+  }
+  return p;
+}
+
+// La sesión que corre un comando: la identifican las variables que Claude Code le pasa a la consola.
+export function sesionActual(p) {
+  const sid = process.env.CLAUDE_CODE_SESSION_ID;
+  const pid = Number(process.env.CLAUDE_PID) || null;
+  return sid ? buscarSesion(todasLasSesiones(p), sid, pid) : null;
+}

@@ -2,16 +2,16 @@
 
 *Shipshape*: todo en orden, prolijo, listo para zarpar.
 
-Infra de trabajo para [Claude Code](https://code.claude.com): plugins para trabajar ordenado con
-varias sesiones a la vez, llevar los pendientes de cada proyecto, tener la misma memoria en todas
-tus máquinas y mantener el conocimiento de cada proyecto ordenado y al día.
+Infra de trabajo para [Claude Code](https://code.claude.com): plugins para registrar el trabajo de
+cada día (con una sesión o con varias a la vez), llevar los pendientes de cada proyecto, tener la
+misma memoria en todas tus máquinas y mantener el conocimiento de cada proyecto ordenado y al día.
 
 **¿Máquina nueva?** Instalá Claude Code, abrilo y decile: *"Seguí las instrucciones de
 https://github.com/EliKandin/claude-shipshape/blob/main/MAQUINA-NUEVA.md"*.
 
 | Plugin | Qué hace |
 |---|---|
-| [`parallel-sessions`](plugins/parallel-sessions/README.md) | Bitácora de sesiones paralelas: varias sesiones en la misma carpeta de un repo, sabiendo qué hace cada una (foco, notas, traspasos de tareas) y sin pisarse (avisos de archivos compartidos, bloqueo de comandos de git que arrastran trabajo ajeno). Cierres de sesión y de día. |
+| [`worklog`](plugins/worklog/README.md) | Bitácora de sesiones: el registro del trabajo de cada día en un repo (notas con hora, commits, "en curso" y un resumen por día guardado en la memoria del proyecto), con una sesión o con varias a la vez en la misma carpeta sin pisarse (foco, traspasos, avisos de archivos compartidos, bloqueo de comandos de git que arrastran trabajo ajeno). Cierres de sesión y de día. |
 | [`backlog`](plugins/backlog/README.md) | Pendientes en GitHub Issues: etiquetas estándar, resumen priorizado con el avance de cada módulo y reglas para anotar y cerrar lo que surge. |
 | [`memory-sync`](plugins/memory-sync/README.md) | Memoria sincronizada entre máquinas: el `CLAUDE.md` global y la memoria de cada proyecto en un repo privado de git, con pull al abrir sesión, push al cerrar, vinculación automática de cada proyecto y fallas siempre visibles. |
 | [`memory`](plugins/memory/README.md) | Plantilla de conocimiento de cada proyecto (`CLAUDE.md` + `docs/` en el repo, la memoria sólo para el estado) y su auditoría: un script para lo mecánico y Claude para lo que necesita criterio; corrige solo lo que quedó viejo, informa antes lo que llama la atención y pide decisión en lo demás. |
@@ -25,7 +25,7 @@ Requisitos: Claude Code, Node.js (18 o más nuevo) y git. Para `backlog`, tambi�
 
 ```
 claude plugin marketplace add EliKandin/claude-shipshape
-claude plugin install parallel-sessions@shipshape
+claude plugin install worklog@shipshape
 claude plugin install backlog@shipshape
 claude plugin install memory-sync@shipshape
 claude plugin install memory@shipshape
@@ -52,7 +52,7 @@ con `claude plugin enable <plugin>@shipshape --scope project`. También se puede
 Todos de una (`--all` de Claude Code no sirve acá: apaga en toda la máquina):
 
 ```
-claude plugin disable parallel-sessions@shipshape --scope project
+claude plugin disable worklog@shipshape --scope project
 claude plugin disable backlog@shipshape --scope project
 claude plugin disable memory@shipshape --scope project
 claude plugin disable memory-sync@shipshape --scope project
@@ -64,7 +64,7 @@ arranca sin bajar la memoria que se cambió desde otra máquina.
 ## Desarrollo
 
 - Cada plugin vive en `plugins/<nombre>/`, con su `README.md`.
-- Pruebas: `node plugins/<nombre>/tests/simulacion.mjs` (parallel-sessions, memory-sync y memory).
+- Pruebas: `node plugins/<nombre>/tests/simulacion.mjs` (worklog, memory-sync y memory).
 - Validar antes de publicar: `claude plugin validate .` y `claude plugin validate plugins/<nombre>`.
 - Para publicar un cambio: subir `version` en el `plugin.json` del plugin, commitear y pushear.
 

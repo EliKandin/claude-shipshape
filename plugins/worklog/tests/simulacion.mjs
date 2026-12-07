@@ -1,0 +1,368 @@
+// Simulación de la bitácora: dispara los eventos de hooks de varias sesiones sobre un repo temporal y
+// comprueba avisos, bloqueos, notas, resúmenes, el archivo del día y los comandos.
+// Uso: node tests/simulacion.mjs
+// Las "sesiones" son procesos dormidos: la bitácora sólo necesita que su PID exista.
+import { spawn, execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { fileURLToPath } from 'node:url';
+
+const SCRIPT = fileURLToPath(new URL('../scripts/bitacora.mjs', import.meta.url));
+
+// Repo temporal con un commit inicial.
+const REPO = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bitacora-prueba-')));
+const gitRepo = (...a) => execFileSync('git', ['-C', REPO, ...a], { stdio: 'ignore' });
+fs.writeFileSync(path.join(REPO, 'a.txt'), 'hola\n');
+gitRepo('init', '-q');
+gitRepo('add', 'a.txt');
+gitRepo('-c', 'user.name=prueba', '-c', 'user.email=prueba@example.com', 'commit', '-qm', 'inicio');
+
+// Una memoria de mentira, para probar el bloqueo de Write sobre memorias.
+const CARPETA_MEMORIA = path.join(os.homedir(), '.claude', 'projects', 'zz-prueba-bitacora');
+const MEMORIA = path.join(CARPETA_MEMORIA, 'memory', 'MEMORY.md');
+fs.mkdirSync(path.dirname(MEMORIA), { recursive: true });
+fs.writeFileSync(MEMORIA, '# prueba\n');
+const CLAVE = REPO.replace(/[^A-Za-z0-9]/g, '-');
+
+// Procesos "dormidos" que hacen de sesiones de Claude (sólo importa que su PID exista).
+const dormir = () => spawn(process.execPath, ['-e', 'setTimeout(()=>{},600000)'], { stdio: 'ignore' });
+const A = dormir();
+const B = dormir();
+
+function hook(pid, sid, evento, extra = {}) {
+  const entrada = JSON.stringify({ session_id: sid, cwd: REPO, hook_event_name: evento, ...extra });
+  const salida = execFileSync(process.execPath, [SCRIPT, 'hook'], { input: entrada, env: { ...process.env, CLAUDE_PID: String(pid) }, encoding: 'utf8' });
+  return salida ? JSON.parse(salida) : null;
+}
+// Corre un comando de la bitácora como si lo corriera esa sesión. `entrada` = lo que llega por la
+// entrada estándar (por ejemplo, el texto de un resumen).
+function cliCon(pid, sid, entrada, ...args) {
+  try {
+    return execFileSync(process.execPath, [SCRIPT, ...args], { cwd: REPO, input: entrada, env: { ...process.env, CLAUDE_PID: String(pid), CLAUDE_CODE_SESSION_ID: sid }, encoding: 'utf8' });
+  } catch (error) {
+    return String(error.stdout) + String(error.stderr);
+  }
+}
+const cli = (pid, sid, ...args) => cliCon(pid, sid, '', ...args);
+const commitear = (archivo) => {
+  gitRepo('add', '--', archivo);
+  gitRepo('-c', 'user.name=prueba', '-c', 'user.email=prueba@example.com', 'commit', '-qm', `cambio en ${archivo}`);
+};
+const dos = (n) => String(n).padStart(2, '0');
+const fechaLocal = (d) => `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
+const HOY = fechaLocal(new Date());
+const AYER_D = new Date(Date.now() - 26 * 3600 * 1000);
+const AYER = fechaLocal(AYER_D);
+const DATOS = path.join(os.homedir(), '.claude', 'bitacora', 'datos', CLAVE);
+// Mueve el inicio de una sesión a ayer (para probar días atrasados y sesiones que pasan la medianoche).
+function moverAAyer(sid) {
+  const carpeta = path.join(DATOS, 'sesiones');
+  const archivo = fs.readdirSync(carpeta).map((n) => path.join(carpeta, n)).find((f) => JSON.parse(fs.readFileSync(f, 'utf8')).sids.includes(sid));
+  fs.writeFileSync(archivo, JSON.stringify({ ...JSON.parse(fs.readFileSync(archivo, 'utf8')), inicio: AYER_D.toISOString() }));
+}
+// Carpeta de memoria de mentira (la de autoMemoryDirectory) y la estándar de este repo de prueba.
+const MEMORIA_CONFIGURADA = fs.mkdtempSync(path.join(os.tmpdir(), 'bitacora-memoria-'));
+const MEMORIA_ESTANDAR = path.join(os.homedir(), '.claude', 'projects', CLAVE, 'memory');
+const procesos = [];
+const texto = (r) => r?.hookSpecificOutput?.additionalContext || r?.hookSpecificOutput?.permissionDecisionReason || '(nada)';
+const decision = (r) => r?.hookSpecificOutput?.permissionDecision || 'permitido';
+let fallas = 0;
+function esperar(nombre, condicion, detalle) {
+  console.log(`${condicion ? 'OK  ' : 'FALLA'} ${nombre}`);
+  if (!condicion) {
+    fallas++;
+    console.log('      ', detalle);
+  }
+}
+const editar = (pid, sid, archivo) => {
+  const ruta = path.join(REPO, archivo);
+  hook(pid, sid, 'PreToolUse', { tool_name: 'Edit', tool_input: { file_path: ruta } });
+  fs.appendFileSync(ruta, `cambio de ${sid}\n`);
+  return hook(pid, sid, 'PostToolUse', { tool_name: 'Edit', tool_input: { file_path: ruta } });
+};
+const bash = (pid, sid, command) => hook(pid, sid, 'PreToolUse', { tool_name: 'Bash', tool_input: { command } });
+
+try {
+  // 1. Sesión A sola.
+  let r = hook(A.pid, 'sid-a', 'SessionStart', { source: 'startup' });
+  esperar('A arranca como main sola', texto(r).includes('sos la main y la única'), texto(r));
+  esperar('A recibe nombre de sesión', /-main$/.test(r.hookSpecificOutput.sessionTitle), JSON.stringify(r));
+  editar(A.pid, 'sid-a', 'a.txt');
+  esperar('Sola: git add -A permitido', decision(bash(A.pid, 'sid-a', 'git add -A')) === 'permitido', '');
+
+  // 2. Llega B.
+  r = hook(B.pid, 'sid-b', 'SessionStart', { source: 'startup' });
+  esperar('B arranca como paralela-1 con reglas', texto(r).includes('paralela-1') && texto(r).includes('Reglas'), texto(r));
+  r = hook(A.pid, 'sid-a', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('A se entera de B y recibe las reglas', texto(r).includes('Se abrió otra sesión') && texto(r).includes('Reglas'), texto(r));
+  r = hook(A.pid, 'sid-a', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('A no recibe el aviso dos veces', texto(r) === '(nada)', texto(r));
+
+  // 3. Archivo compartido.
+  r = hook(B.pid, 'sid-b', 'PreToolUse', { tool_name: 'Edit', tool_input: { file_path: path.join(REPO, 'a.txt') } });
+  esperar('B recibe aviso de archivo compartido, dueño main', texto(r).includes('Archivo compartido') && texto(r).includes('Dueño (lo commitea): main'), texto(r));
+  editar(B.pid, 'sid-b', 'a.txt');
+  fs.writeFileSync(path.join(REPO, 'b.txt'), 'nuevo\n');
+  hook(B.pid, 'sid-b', 'PostToolUse', { tool_name: 'Write', tool_input: { file_path: path.join(REPO, 'b.txt') } });
+
+  // 4. Comandos.
+  const casos = [
+    ['git add -A', 'deny'], ['git add .', 'deny'], ['git -C . add --all', 'deny'], ['git add -u', 'deny'],
+    ['git commit -am "x"', 'deny'], ['git stash', 'deny'], ['git stash list', 'permitido'],
+    ['git reset --hard HEAD', 'deny'], ['git checkout -- .', 'deny'], ['git restore .', 'deny'], ['git clean -fd', 'deny'], ['git clean -n', 'permitido'],
+    ['git add -- b.txt && git commit -m "clean up: a stash . -a"', 'permitido'], ['git commit --amend --no-edit', 'permitido'],
+    ['cd x; git status && git log --oneline', 'permitido'], ['pnpm run deploy:prod', 'deny'], ['npx wrangler pages deploy dist', 'deny'],
+  ];
+  for (const [cmd, esperado] of casos) {
+    const d = decision(bash(B.pid, 'sid-b', cmd));
+    esperar(`B: ${cmd} → ${esperado}`, d === esperado, d);
+  }
+
+  // 5. Memorias.
+  r = hook(B.pid, 'sid-b', 'PreToolUse', { tool_name: 'Write', tool_input: { file_path: MEMORIA } });
+  esperar('B: Write sobre memoria existente → bloqueado', decision(r) === 'deny', texto(r));
+  r = hook(B.pid, 'sid-b', 'PreToolUse', { tool_name: 'Edit', tool_input: { file_path: MEMORIA } });
+  esperar('B: Edit sobre memoria → permitido', decision(r) === 'permitido', texto(r));
+
+  // 6. Un "commit" que no cambió el HEAD (falló, o no había nada): no se anota nada.
+  bash(B.pid, 'sid-b', 'git commit -m "algo"');
+  r = hook(B.pid, 'sid-b', 'PostToolUse', { tool_name: 'Bash', tool_input: { command: 'git commit -m "algo"' } });
+  esperar('B: un commit que no se hizo no pide nota', !texto(r).includes('Hiciste un commit'), texto(r));
+
+  // 7. mis-archivos.
+  let s = cli(B.pid, 'sid-b', 'mis-archivos');
+  esperar('mis-archivos de B: b.txt propio y a.txt ajeno (dueño main)', s.includes('b.txt') && /a\.txt\s+\(dueño: main\)/.test(s), s);
+  s = cli(A.pid, 'sid-a', 'mis-archivos');
+  esperar('mis-archivos de A: a.txt compartido, A es dueña', s.includes('a.txt') && s.includes('sos el dueño') && !s.includes('b.txt'), s);
+
+  // 7b. Foco.
+  r = hook(B.pid, 'sid-b', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('B sin foco: se le recuerda declararlo', texto(r).includes('Todavía no declaraste tu foco'), texto(r));
+  s = cli(B.pid, 'sid-b', 'foco', 'filtros del panel de envíos');
+  esperar('B declara su foco', s.includes('Foco: "filtros del panel de envíos"'), s);
+  r = hook(A.pid, 'sid-a', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('A se entera del foco de B', texto(r).includes('paralela-1 ahora trabaja en: "filtros del panel de envíos"'), texto(r));
+  esperar('A ya recibió el recordatorio antes: no se repite', !texto(r).includes('Todavía no declaraste tu foco'), texto(r));
+
+  // 7c. Traspaso de B a la main: b.txt pasa a ser de A.
+  s = cli(B.pid, 'sid-b', 'pasar', 'main', 'terminá b.txt, falta el renglón final');
+  esperar('B anota el traspaso con b.txt', s.includes('Traspaso anotado para main') && s.includes('b.txt'), s);
+  r = hook(A.pid, 'sid-a', 'PreToolUse', { tool_name: 'Bash', tool_input: { command: 'git status' } });
+  esperar('A recibe el traspaso con b.txt y la nota de B', texto(r).includes('TRASPASO') && texto(r).includes('b.txt') && texto(r).includes('sid-b.md'), texto(r));
+  r = hook(A.pid, 'sid-a', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('El traspaso no se entrega dos veces', !texto(r).includes('TRASPASO'), texto(r));
+  s = cli(A.pid, 'sid-a', 'mis-archivos');
+  esperar('b.txt ahora es de A', /b\.txt/.test(s.split('Compartidos')[0]), s);
+  s = cli(B.pid, 'sid-b', 'mis-archivos');
+  esperar('b.txt ya no es de B (dueño main)', /b\.txt\s+\(dueño: main\)/.test(s), s);
+
+  // 7d. Traspaso a la próxima sesión que se abra.
+  s = cli(B.pid, 'sid-b', 'pasar', 'nueva', 'revisar el texto del filtro');
+  esperar('B anota un traspaso para la próxima sesión', s.includes('la próxima sesión que se abra'), s);
+
+  // 7e. Vista completa.
+  s = cli(A.pid, 'sid-a', 'ver');
+  esperar('ver muestra foco, nota con el traspaso y traspasos sin recibir', s.includes('Foco: filtros del panel de envíos') && s.includes('traspaso a main') && s.includes('Traspasos sin recibir') && s.includes('paralela-1 → nueva'), s);
+
+  // 8. B muere sin cierre.
+  B.kill();
+  await new Promise((ok) => setTimeout(ok, 500));
+  r = hook(A.pid, 'sid-a', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('A se entera de que B murió sin cierre y con pendientes', texto(r).includes('paralela-1') && texto(r).includes('SIN cierre') && texto(r).includes('b.txt'), texto(r));
+  esperar('A sale del modo coordinado', texto(r).includes('se terminó el modo coordinado'), texto(r));
+  esperar('A sola otra vez: git add -A permitido', decision(bash(A.pid, 'sid-a', 'git add -A')) === 'permitido', '');
+
+  // 8b. C se abre y se cierra mientras A no usa herramientas.
+  const C = dormir();
+  r = hook(C.pid, 'sid-c', 'SessionStart', { source: 'startup' });
+  esperar('C arranca como paralela-2', texto(r).includes('paralela-2'), texto(r));
+  esperar('C recibe el traspaso para la próxima sesión', texto(r).includes('TRASPASO') && texto(r).includes('revisar el texto del filtro'), texto(r));
+  esperar('C ve a la main con su foco', texto(r).includes('main (nombre para mensajes'), texto(r));
+  editar(C.pid, 'sid-c', 'c.txt');
+  hook(C.pid, 'sid-c', 'SessionEnd', { reason: 'prompt_input_exit' });
+  C.kill();
+  r = hook(A.pid, 'sid-a', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('A se entera de que C se abrió y se cerró, con c.txt pendiente', texto(r).includes('paralela-2 se abrió y se cerró') && texto(r).includes('c.txt'), texto(r));
+  esperar('A no recibe reglas por una sesión ya cerrada', !texto(r).includes('Reglas'), texto(r));
+
+  // 8c. A sola, pero con cambios sin commitear de sesiones cerradas: el deploy se bloquea.
+  r = bash(A.pid, 'sid-a', 'npx wrangler pages deploy dist');
+  esperar('A sola: deploy bloqueado por cambios de sesiones cerradas', decision(r) === 'deny' && texto(r).includes('de otra sesión'), texto(r));
+
+  // 8c2. Un aviso de fin con el proceso todavía vivo (pasa al cambiar de sesión desde el IDE): la
+  // sesión sigue contando como viva y conserva su registro; la que se abre es paralela.
+  const D = dormir();
+  hook(A.pid, 'sid-a', 'SessionEnd', { reason: 'other' });
+  r = hook(D.pid, 'sid-d', 'SessionStart', { source: 'startup' });
+  esperar('Aviso de fin con el proceso vivo: la main sigue siendo main y la nueva es paralela', texto(r).includes('sos paralela-3'), texto(r));
+  r = hook(A.pid, 'sid-a', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('La main sigue con su registro y se entera de la nueva', texto(r).includes('Se abrió otra sesión') && texto(r).includes('paralela-3'), texto(r));
+
+  // 8d. Se cierra la main (su proceso termina) con una paralela abierta: la paralela se entera, y la
+  // próxima sesión es main.
+  hook(D.pid, 'sid-d', 'UserPromptSubmit', { prompt: 'x' });
+  hook(A.pid, 'sid-a', 'SessionEnd', { reason: 'prompt_input_exit' });
+  A.kill();
+  await new Promise((ok) => setTimeout(ok, 300));
+  r = hook(D.pid, 'sid-d', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('La paralela se entera de que se cerró la main', texto(r).includes('La main se cerró'), texto(r));
+  const E = dormir();
+  r = hook(E.pid, 'sid-e', 'SessionStart', { source: 'startup' });
+  esperar('La sesión que se abre después pasa a ser la main', texto(r).includes('sos main'), texto(r));
+  D.kill();
+  E.kill();
+
+  // 9. Estado.
+  s = cli(A.pid, 'sid-a', 'estado');
+  esperar('estado lista las sesiones', s.includes('[main]') && s.includes('[paralela-1]') && s.includes('[paralela-2]'), s);
+
+  // 10. F se abre sola. Las sesiones terminadas siguen en la bitácora hasta archivar su día; E pasa a
+  // ser de ayer (un día sin cerrar).
+  moverAAyer('sid-e');
+  const F = dormir();
+  procesos.push(F);
+  r = hook(F.pid, 'sid-f', 'SessionStart', { source: 'startup' });
+  esperar('F sola: es la main y la única', texto(r).includes('sos la main y la única'), texto(r));
+  esperar('F sola: recibe las reglas de las notas', texto(r).includes('Notas de la sesión') && texto(r).includes('nota --en-curso'), texto(r));
+  esperar('F: avisa del día de ayer sin cerrar', texto(r).includes(`Quedaron días sin cerrar: ${AYER} (1 sesión)`), texto(r));
+  s = cli(F.pid, 'sid-f', 'estado');
+  esperar('Al abrir una sesión sola no se borra ninguna sesión sin archivar', s.includes('[paralela-1]') && s.includes('(sid-e)'), s);
+
+  // 11. "En curso": se pide en la primera edición del tramo, una sola vez.
+  const rutaF = path.join(REPO, 'f.txt');
+  r = hook(F.pid, 'sid-f', 'PreToolUse', { tool_name: 'Write', tool_input: { file_path: rutaF } });
+  esperar('Primera edición sin "En curso": se pide anotarlo', texto(r).includes('Antes de este cambio'), texto(r));
+  fs.writeFileSync(rutaF, 'f\n');
+  hook(F.pid, 'sid-f', 'PostToolUse', { tool_name: 'Write', tool_input: { file_path: rutaF } });
+  r = hook(F.pid, 'sid-f', 'PreToolUse', { tool_name: 'Edit', tool_input: { file_path: rutaF } });
+  esperar('El pedido de "En curso" no se repite en el mismo tramo', !texto(r).includes('Antes de este cambio'), texto(r));
+  s = cli(F.pid, 'sid-f', 'nota', '--en-curso', 'agregar f.txt para probar');
+  esperar('nota --en-curso', s.includes('En curso: "agregar f.txt para probar"'), s);
+  r = hook(F.pid, 'sid-f', 'SessionStart', { source: 'compact' });
+  esperar('Después de compactar: vuelven las reglas y lo que estaba en curso', texto(r).includes('Notas de la sesión') && texto(r).includes('Tenías anotado en curso: "agregar f.txt'), texto(r));
+
+  // 12. Un commit real: se anota solo, vacía "En curso" y pide la nota.
+  bash(F.pid, 'sid-f', 'git add -- f.txt && git commit -m "f"');
+  commitear('f.txt');
+  r = hook(F.pid, 'sid-f', 'PostToolUse', { tool_name: 'Bash', tool_input: { command: 'git add -- f.txt && git commit -m "f"' } });
+  esperar('Commit real con una sola sesión: se pide la nota', texto(r).includes('Hiciste un commit'), texto(r));
+  s = cli(F.pid, 'sid-f', 'ver', HOY);
+  esperar('El commit quedó en la nota y "En curso" se vació', /commit [0-9a-f]{7}: cambio en f\.txt/.test(s) && !s.includes('- En curso:'), s);
+  r = hook(F.pid, 'sid-f', 'PostToolUse', { tool_name: 'Bash', tool_input: { command: 'git commit -m "f"' } });
+  esperar('El mismo commit no se anota dos veces', !texto(r).includes('Hiciste un commit'), texto(r));
+  r = hook(F.pid, 'sid-f', 'PreToolUse', { tool_name: 'Edit', tool_input: { file_path: rutaF } });
+  esperar('Después del commit, la próxima edición vuelve a pedir "En curso"', texto(r).includes('Antes de este cambio'), texto(r));
+
+  // 13. Una nota puntual (una decisión, una investigación).
+  cli(F.pid, 'sid-f', 'nota', 'decidimos guardar los resúmenes en la memoria');
+  s = cli(F.pid, 'sid-f', 'ver', HOY);
+  esperar('nota puntual en la nota de la sesión', s.includes('decidimos guardar los resúmenes en la memoria'), s);
+
+  // 14. Transcript condensado: mensajes del usuario y cómo terminó cada turno.
+  const TRANSCRIPT = path.join(MEMORIA_CONFIGURADA, 'transcript-f.jsonl');
+  const linea = (e) => JSON.stringify({ isSidechain: false, ...e });
+  fs.writeFileSync(TRANSCRIPT, [
+    linea({ type: 'user', uuid: 'u1', timestamp: '2026-01-01T12:00:00.000Z', origin: { kind: 'human' }, message: { content: 'armá el resumen <system-reminder>secreto del sistema</system-reminder>' } }),
+    linea({ type: 'user', uuid: 'u1b', timestamp: '2026-01-01T12:00:01.000Z', origin: { kind: 'human' }, message: { content: 'armá el resumen' } }),
+    linea({ type: 'assistant', uuid: 'a1', timestamp: '2026-01-01T12:00:02.000Z', message: { content: [{ type: 'tool_use', name: 'Edit' }] } }),
+    linea({ type: 'user', uuid: 'r1', timestamp: '2026-01-01T12:00:03.000Z', message: { content: [{ type: 'tool_result', content: 'ok' }] } }),
+    linea({ type: 'assistant', uuid: 'a2', timestamp: '2026-01-01T12:00:04.000Z', message: { content: [{ type: 'text', text: 'Listo, quedó armado.' }] } }),
+    linea({ type: 'user', uuid: 'c1', timestamp: '2026-01-01T12:10:00.000Z', isCompactSummary: true, message: { content: 'resumen de la compactación' } }),
+    linea({ type: 'user', uuid: 'u2', timestamp: '2026-01-01T12:11:00.000Z', origin: { kind: 'human' }, message: { content: [{ type: 'text', text: 'otra cosa' }, { type: 'image' }] } }),
+    linea({ type: 'assistant', uuid: 'a3', timestamp: '2026-01-01T12:11:05.000Z', message: { content: [{ type: 'text', text: 'Hecho.' }] } }),
+  ].join('\n'));
+  hook(F.pid, 'sid-f', 'UserPromptSubmit', { prompt: 'x', transcript_path: TRANSCRIPT });
+  s = cli(F.pid, 'sid-f', 'transcript', 'sid-f');
+  esperar('transcript: mensaje del usuario, respuesta final y herramientas', s.includes('Usuario: armá el resumen') && s.includes('Claude: Listo, quedó armado.') && s.includes('Edit×1'), s);
+  esperar('transcript: sin recordatorios del sistema, con la compactación marcada', !s.includes('secreto del sistema') && s.includes('se compactó') && s.includes('otra cosa [imagen]'), s);
+  esperar('transcript: un mensaje reenviado cuenta una vez', s.split('Usuario: armá el resumen').length === 2, s);
+
+  // 15. Días sin cerrar.
+  s = cli(F.pid, 'sid-f', 'dias');
+  esperar('dias: ayer y hoy sin cerrar', s.includes(`${AYER} · 1 sesión · sin cerrar`) && s.includes(`${HOY} (hoy) ·`), s);
+  esperar('dias: las dos mains de hoy se numeran', s.includes('main 1 (sid-a)') && s.includes('main 2 (sid-f)'), s);
+  esperar('dias: una sesión sin actividad no necesita resumen', /paralela-3 \(sid-d\).*sin actividad/.test(s), s);
+
+  // 16. Archivar hoy, con autoMemoryDirectory configurado en el proyecto.
+  fs.mkdirSync(path.join(REPO, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(REPO, '.claude', 'settings.local.json'), JSON.stringify({ autoMemoryDirectory: MEMORIA_CONFIGURADA }));
+  s = cli(F.pid, 'sid-f', 'limpiar', HOY);
+  esperar('limpiar se niega si el día no está archivado', s.includes(`Primero: bitacora archivar ${HOY}`), s);
+  s = cliCon(F.pid, 'sid-f', '## Resumen del día\nx', 'archivar');
+  esperar('archivar se niega si faltan resúmenes', s.includes('Faltan resúmenes de') && s.includes('main 1 (sid-a)') && s.includes('paralela-1') && !s.includes('paralela-3'), s);
+  cliCon(F.pid, 'sid-f', 'Trabajó en a.txt y b.txt.', 'resumen', '--de', 'sid-a', '--desde-transcript');
+  cliCon(F.pid, 'sid-f', 'Filtros del panel de envíos.', 'resumen', '--de', 'sid-b', '--desde-transcript');
+  cliCon(F.pid, 'sid-f', 'Dejó c.txt sin commitear.', 'resumen', '--de', 'sid-c', '--desde-transcript');
+  s = cliCon(F.pid, 'sid-f', 'Probé el registro del día.', 'resumen');
+  esperar('resumen propio', s.includes('Resumen guardado para main (sid-f'), s);
+  s = cliCon(F.pid, 'sid-f', '## Otra cosa\nx', 'archivar');
+  esperar('archivar rechaza secciones desconocidas', s.includes('Sección desconocida'), s);
+  s = cliCon(F.pid, 'sid-f', '## Resumen del día\nSe probó todo.\n\n## Conexiones\nA y F tocaron lo mismo.', 'archivar');
+  const archivoHoy = path.join(MEMORIA_CONFIGURADA, 'resumenes', `${HOY}.md`);
+  esperar('archivar guarda en la carpeta de autoMemoryDirectory', s.includes('Guardado') && fs.existsSync(archivoHoy) && !s.includes('no tiene autoMemoryDirectory'), s);
+  let md = fs.existsSync(archivoHoy) ? fs.readFileSync(archivoHoy, 'utf8') : '';
+  esperar('archivo del día: encabezado, resumen y conexiones', md.startsWith(`---\nfecha: ${HOY}\n`) && md.includes('## Resumen del día\n\nSe probó todo.') && md.includes('## Conexiones\n\nA y F tocaron lo mismo.'), md);
+  esperar('archivo del día: dos mains numeradas, la que cerró el día', /### main 1 · \d\d:\d\d–\d\d:\d\d · terminó sin cierre/.test(md) && /### main 2 · [^\n]* · cerró el día/.test(md), md);
+  esperar('archivo del día: resúmenes armados desde el transcript, marcados', md.includes('> Resumen armado por main desde el transcript') && md.includes('Filtros del panel de envíos.'), md);
+  esperar('archivo del día: notas completas y la sesión sin actividad', md.includes('**Notas**') && md.includes('decidimos guardar los resúmenes') && /### paralela-3 · \d\d:\d\d · se abrió sin actividad/.test(md), md);
+  esperar('archivo del día: commits con la sesión que los hizo', md.includes('## Commits del día') && md.includes('cambio en f.txt (main 2)'), md);
+  s = cliCon(F.pid, 'sid-f', '## Resumen del día\nOtra vez.', 'archivar', HOY);
+  esperar('archivar de nuevo rehace el archivo', s.includes('Rehecho') && fs.readFileSync(archivoHoy, 'utf8').includes('Otra vez.'), s);
+
+  // 17. Limpiar hoy: se niega por los cambios sin commitear de sus sesiones; con --forzar borra las
+  // terminadas y deja la que sigue abierta.
+  s = cli(F.pid, 'sid-f', 'limpiar');
+  esperar('limpiar se niega con cambios sin commitear', s.includes('dejaron cambios sin commitear') && s.includes('a.txt'), s);
+  s = cli(F.pid, 'sid-f', 'limpiar', HOY, '--forzar');
+  esperar('limpiar --forzar borra las terminadas y deja la abierta', s.includes('limpia') && s.includes('sigue abierta'), s);
+  s = cli(F.pid, 'sid-f', 'estado');
+  esperar('Después de limpiar: ayer intacto, de hoy sólo la abierta', !s.includes('[paralela-1]') && s.includes('(sid-f)') && s.includes('(sid-e)'), s);
+
+  // 18. La sesión sigue trabajando después del cierre: el día aparece con novedades.
+  cli(F.pid, 'sid-f', 'nota', 'algo más después del cierre');
+  s = cli(F.pid, 'sid-f', 'dias');
+  esperar('dias: hoy, cerrado con novedades', s.includes(`${HOY} (hoy) · 1 sesión · cerrado, con novedades después del cierre`), s);
+
+  // 19. Ayer: una sesión que pasa la medianoche, archivada sin autoMemoryDirectory (carpeta estándar).
+  const G = dormir();
+  procesos.push(G);
+  hook(G.pid, 'sid-g', 'SessionStart', { source: 'startup' });
+  moverAAyer('sid-g');
+  cli(G.pid, 'sid-g', 'nota', 'sigo después de la medianoche');
+  s = cli(G.pid, 'sid-g', 'ver', AYER);
+  esperar('Pasada la medianoche, el renglón de la nota lleva la fecha', s.includes(`- ${HOY.slice(8, 10)}/${HOY.slice(5, 7)} `) && s.includes('sigo después de la medianoche'), s);
+  fs.rmSync(path.join(REPO, '.claude', 'settings.local.json'));
+  cliCon(G.pid, 'sid-g', 'Siguió de noche.', 'resumen');
+  s = cliCon(G.pid, 'sid-g', '## Resumen del día\nAyer.', 'archivar', AYER);
+  const archivoAyer = path.join(MEMORIA_ESTANDAR, 'resumenes', `${AYER}.md`);
+  esperar('Sin autoMemoryDirectory: carpeta estándar y aviso', s.includes('no tiene autoMemoryDirectory') && fs.existsSync(archivoAyer), s);
+  md = fs.existsSync(archivoAyer) ? fs.readFileSync(archivoAyer, 'utf8') : '';
+  esperar('El archivo de ayer tiene la sesión que pasó la medianoche', md.includes('Siguió de noche.') && md.includes('### main · ') && md.includes('se abrió sin actividad'), md);
+
+  // 20. Limpieza automática: al abrir una sesión sola, se borran las terminadas de días archivados
+  // sin novedades; la que siguió trabajando después del cierre se queda.
+  F.kill();
+  G.kill();
+  await new Promise((ok) => setTimeout(ok, 300));
+  const H = dormir();
+  procesos.push(H);
+  hook(H.pid, 'sid-h', 'SessionStart', { source: 'startup' });
+  s = cli(H.pid, 'sid-h', 'estado');
+  esperar('Limpieza automática: se van las archivadas, queda la que tiene novedades', !s.includes('(sid-e)') && !s.includes('(sid-g)') && s.includes('(sid-f)'), s);
+} catch (error) {
+  fallas++;
+  console.log('ERROR', error.stdout || '', error.stderr || '', error);
+} finally {
+  A.kill();
+  B.kill();
+  for (const proceso of procesos) proceso.kill();
+  // Limpieza: repo temporal, memorias de mentira y datos de la bitácora de este repo.
+  fs.rmSync(REPO, { recursive: true, force: true });
+  fs.rmSync(CARPETA_MEMORIA, { recursive: true, force: true });
+  fs.rmSync(MEMORIA_CONFIGURADA, { recursive: true, force: true });
+  fs.rmSync(path.dirname(MEMORIA_ESTANDAR), { recursive: true, force: true });
+  fs.rmSync(DATOS, { recursive: true, force: true });
+  process.exitCode = fallas ? 1 : 0;
+  console.log(fallas ? `\n${fallas} FALLA(S)` : '\nTodo OK');
+}

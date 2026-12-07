@@ -42,7 +42,7 @@ Cada doc lleva en su encabezado `verificado` (la fecha de la última auditoría 
 `cubre` (los globs del código que describe).
 
 **Cuándo corre**: a pedido (`/auditar`); un recordatorio al abrir sesión si pasó una semana desde la
-última; y, si está `parallel-sessions`, una revisión rápida en `/cierre-dia` de los docs cuyo código
+última; y, si está `worklog`, una revisión rápida en `/cierre-dia` de los docs cuyo código
 cambió hoy.
 
 ## Comandos

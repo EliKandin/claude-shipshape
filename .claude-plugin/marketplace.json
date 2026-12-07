@@ -1,15 +1,15 @@
 {
   "name": "shipshape",
-  "description": "Infra de trabajo para Claude Code: sesiones paralelas coordinadas, pendientes en GitHub Issues, memoria sincronizada entre máquinas y la plantilla de conocimiento de cada proyecto con su auditoría.",
+  "description": "Infra de trabajo para Claude Code: registro del trabajo de cada día con sesiones paralelas coordinadas, pendientes en GitHub Issues, memoria sincronizada entre máquinas y la plantilla de conocimiento de cada proyecto con su auditoría.",
   "owner": {
     "name": "Elias Kandin",
     "url": "https://github.com/EliKandin"
   },
   "plugins": [
     {
-      "name": "parallel-sessions",
-      "source": "./plugins/parallel-sessions",
-      "description": "Bitácora de sesiones paralelas: varias sesiones en la misma carpeta de un repo, sabiendo qué hace cada una y sin pisarse."
+      "name": "worklog",
+      "source": "./plugins/worklog",
+      "description": "Bitácora de sesiones: el registro del trabajo de cada día en un repo, con un resumen por día en la memoria del proyecto, y varias sesiones a la vez en la misma carpeta sin pisarse."
     },
     {
       "name": "backlog",

@@ -41,7 +41,7 @@ Las versiones que exige cada proyecto (por ejemplo, otra versión de Node, pnpm 
 1. `claude plugin marketplace list`: si `shipshape` no está,
    `claude plugin marketplace add EliKandin/claude-shipshape`.
 2. `claude plugin list`: instalar los que falten (preguntarle al usuario si quiere todos o algunos):
-   - `claude plugin install parallel-sessions@shipshape`
+   - `claude plugin install worklog@shipshape`
    - `claude plugin install backlog@shipshape`
    - `claude plugin install memory-sync@shipshape`
    - `claude plugin install memory@shipshape`
