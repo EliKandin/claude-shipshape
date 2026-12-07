@@ -5,9 +5,9 @@
 //   pendientes preparar [--limpiar]   crea o actualiza las etiquetas estándar en el repo. Con
 //                                     --limpiar borra las etiquetas que trae GitHub por defecto y que
 //                                     ningún issue ni PR usa.
-//   pendientes ver [--hoy | --desde AAAA-MM-DD]          resumen de lo abierto, por prioridad, con el avance de cada
-//                                     módulo (sus sub-issues). Con --hoy, sólo lo abierto y cerrado hoy;
-//                                     con --desde AAAA-MM-DD, desde ese día (cierre del día atrasado).
+//   pendientes ver [--hoy | --dia AAAA-MM-DD]   resumen de lo abierto, por prioridad, con el avance de
+//                                     cada módulo (sus sub-issues). Con --hoy o --dia, sólo lo que se
+//                                     abrió y se cerró ese día.
 //
 // Un repo "usa el sistema" si tiene las etiquetas `modulo` y `go-live`: así se distingue de un repo
 // que usa los issues de otra forma (por ejemplo, el de un equipo).
@@ -98,8 +98,8 @@ const linea = (i) => `  #${i.number} ${i.title}`;
 const tiene = (i, e) => i.etiquetas.includes(e);
 const tipoDe = (i) => ['modulo', 'funcion', 'mejora', 'bug', 'deuda'].find((t) => tiene(i, t)) || '';
 
-// desdeDia: null (todo lo abierto) o 'AAAA-MM-DD' (lo abierto y cerrado desde ese día; --hoy es hoy).
-function ver(desdeDia) {
+// dia: null (todo lo abierto) o 'AAAA-MM-DD' (lo que se abrió y se cerró ese día; --hoy es hoy).
+function ver(dia) {
   const { owner, name } = repoActual();
   const etiquetas = etiquetasDelRepo();
   if (!etiquetas.includes('modulo') || !etiquetas.includes('go-live')) {
@@ -107,15 +107,17 @@ function ver(desdeDia) {
     return;
   }
 
-  if (desdeDia) {
-    const [anio, mes, dia] = desdeDia.split('-').map(Number);
-    const desde = new Date(anio, mes - 1, dia).toISOString();
-    const hoy = new Date();
-    const esHoy = anio === hoy.getFullYear() && mes === hoy.getMonth() + 1 && dia === hoy.getDate();
-    const cuando = esHoy ? 'hoy' : `desde el ${desdeDia}`;
+  if (dia) {
+    // El día va de las 0:00 locales de ese día a las 0:00 del siguiente (las fechas de GitHub son UTC).
+    const [anio, mes, numero] = dia.split('-').map(Number);
+    const desde = new Date(anio, mes - 1, numero).toISOString();
+    const hasta = new Date(anio, mes - 1, numero + 1).toISOString();
+    const enElDia = (fecha) => Boolean(fecha) && fecha >= desde && fecha < hasta;
+    const cuando = dia === new Date().toLocaleDateString('sv-SE') ? 'hoy' : `el ${dia}`;
+    // filterBy.since trae los issues actualizados desde ese momento: incluye los abiertos o cerrados ese día.
     const issues = traerIssues(owner.login, name, 'OPEN,CLOSED', desde);
-    const abiertos = issues.filter((i) => i.createdAt >= desde);
-    const cerrados = issues.filter((i) => i.closedAt && i.closedAt >= desde);
+    const abiertos = issues.filter((i) => enElDia(i.createdAt));
+    const cerrados = issues.filter((i) => enElDia(i.closedAt));
     console.log(`Pendientes de ${owner.login}/${name}: ${cuando}\n`);
     console.log(`Abiertos ${cuando} (${abiertos.length}):`);
     for (const i of abiertos) console.log(`${linea(i)}  [${i.etiquetas.join(', ')}]`);
@@ -164,11 +166,11 @@ const [, , comando, ...resto] = process.argv;
 try {
   if (comando === 'preparar') preparar(resto.includes('--limpiar'));
   else if (comando === 'ver') {
-    const i = resto.indexOf('--desde');
-    const desdeDia = i >= 0 ? resto[i + 1] : resto.includes('--hoy') ? new Date().toLocaleDateString('sv-SE') : null;
-    if (desdeDia !== null && !/^\d{4}-\d{2}-\d{2}$/.test(desdeDia || '')) throw new Error('--desde lleva una fecha AAAA-MM-DD.');
-    ver(desdeDia);
-  } else console.log('Uso: pendientes preparar [--limpiar] | pendientes ver [--hoy | --desde AAAA-MM-DD]');
+    const i = resto.indexOf('--dia');
+    const dia = i >= 0 ? resto[i + 1] : resto.includes('--hoy') ? new Date().toLocaleDateString('sv-SE') : null;
+    if (dia !== null && !/^\d{4}-\d{2}-\d{2}$/.test(dia || '')) throw new Error('--dia lleva una fecha AAAA-MM-DD.');
+    ver(dia);
+  } else console.log('Uso: pendientes preparar [--limpiar] | pendientes ver [--hoy | --dia AAAA-MM-DD]');
 } catch (error) {
   console.error(String(error.stderr || error.message || error).trim());
   process.exit(1);

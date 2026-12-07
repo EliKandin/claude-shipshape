@@ -26,8 +26,8 @@ borra las etiquetas que trae GitHub por defecto y que nadie usa.
 
   El área (panel, módulo) va en el título del issue: "Presupuestos · PDF con fotos".
 - **`pendientes ver`**: resumen de lo abierto por prioridad, con el avance de cada módulo
-  ("Ventas (2/6 tramos; sigue #10)"). `--hoy` muestra lo abierto y cerrado en el día; `--desde AAAA-MM-DD`, desde ese día (un cierre del
-  día atrasado).
+  ("Ventas (2/6 tramos; sigue #10)"). `--hoy` muestra lo que se abrió y se cerró en el día; `--dia AAAA-MM-DD`, lo
+  de ese día (el cierre del día cierra un día por vez).
 - **Skill `pendientes`**: las reglas para Claude. Anota como issue lo que surge y no se hace en el
   momento, lo cierra con `fixes #N` en el commit, arma los módulos con sub-issues, repasa los
   pendientes al arrancar un tramo y al cerrar el día.

@@ -13,7 +13,7 @@ Comandos (Bash, desde la carpeta del repo; usan `gh`):
 
 - `pendientes ver`: resumen de lo abierto por prioridad, con el avance de cada módulo. Si dice que el
   repo no usa el sistema, no aplicar nada de esto ahí.
-- `pendientes ver --hoy`: lo abierto y cerrado hoy; `--desde AAAA-MM-DD`: desde ese día.
+- `pendientes ver --hoy`: lo que se abrió y se cerró hoy; `--dia AAAA-MM-DD`: lo de ese día.
 - `pendientes preparar [--limpiar]`: crea las etiquetas estándar en un repo (sólo si el usuario
   quiere empezar a usar el sistema ahí).
 
@@ -39,8 +39,8 @@ Comandos (Bash, desde la carpeta del repo; usan `gh`):
   (el id interno: `gh api repos/<owner>/<repo>/issues/<tramo> --jq .id`).
 - **Al arrancar un tramo o módulo**: revisar los issues abiertos de esa área y sumarlos a la propuesta
   del tramo si corresponde.
-- **Al cerrar el día**: `pendientes ver --desde <día de bitacora inicio>` (o `--hoy` sin bitácora) y
-  mencionarlo en el resumen.
+- **Al cerrar el día**: `pendientes ver --dia <el día que se cierra>` (o `--hoy`) y mencionarlo en el
+  resumen.
 - Las decisiones se guardan donde se guardaban (memorias del proyecto, propuestas de tramo); el issue
   sólo dice qué es y en qué estado está.
 - Nunca anotar pendientes en memorias.
