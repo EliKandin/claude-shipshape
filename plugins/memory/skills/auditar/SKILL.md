@@ -24,6 +24,8 @@ da por revisado.
 
 Leer **entero** cada archivo auditado: el `CLAUDE.md` del proyecto, cada doc de `docs/`, cada
 memoria del proyecto y el `CLAUDE.md` global. Lo que más se escapa no aparece buscando una palabra.
+La subcarpeta `resumenes/` de la memoria no se audita: es el archivo histórico de cada día (plugin
+`worklog`), no memoria.
 Para cada afirmación concreta (cómo funciona algo, qué se decidió, qué existe), **verificarla en el
 código** cuando se pueda (leer el archivo, buscar con grep, mirar el historial con `git log`).
 

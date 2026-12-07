@@ -52,6 +52,10 @@ ni los docs.
 - `reference_*.md`: punteros a cosas externas (URLs, servicios).
 - El índice `MEMORY.md`, una línea por archivo.
 - **Nada** de decisiones del sistema (van a los docs), pendientes (issues) ni historial (git).
+- **Excepción, `resumenes/`**: si está el plugin `worklog`, en esa subcarpeta queda un archivo por día
+  (`AAAA-MM-DD.md`) con lo que se hizo en cada sesión. No es memoria sino un archivo histórico: no va
+  en `MEMORY.md`, no se carga en el contexto, no se audita ni se edita (lo escribe el cierre del día).
+  Se lee a pedido, cuando hace falta saber qué pasó un día.
 
 ## Por qué
 
