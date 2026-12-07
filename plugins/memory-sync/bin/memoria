@@ -1,0 +1,3 @@
+#!/bin/sh
+# Atajo para la consola: "memoria <comando>" corre el script de sincronización de la memoria.
+exec node "$(dirname "$0")/../scripts/memoria.mjs" "$@"

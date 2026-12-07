@@ -362,7 +362,13 @@ function comandoProhibido(comando) {
 function esMemoria(ruta) {
   const clave = claveRuta(ruta);
   const base = claveRuta(path.join(os.homedir(), '.claude'));
-  return clave === `${base}/claude.md` || (clave.startsWith(`${base}/projects/`) && clave.includes('/memory/') && clave.endsWith('.md'));
+  // También la memoria sincronizada entre máquinas (plugin memory-sync): ~/claude-memoria.
+  const sincronizada = claveRuta(path.join(os.homedir(), 'claude-memoria'));
+  return (
+    clave === `${base}/claude.md` ||
+    (clave.startsWith(`${base}/projects/`) && clave.includes('/memory/') && clave.endsWith('.md')) ||
+    (clave.startsWith(`${sincronizada}/`) && clave.endsWith('.md'))
+  );
 }
 
 // ---------------------------------------------------------------------------------------------

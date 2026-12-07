@@ -50,3 +50,6 @@ bitacora <comando>
 
 8. **Limpiar**: `bitacora limpiar` (se niega si quedan cambios
    sin commitear; `--forzar` sólo con el OK del usuario).
+
+9. **Memoria**: si el plugin `memory-sync` está instalado, `memoria subir` para que las memorias
+   actualizadas hoy lleguen a las otras máquinas. Si falla, decirlo.
