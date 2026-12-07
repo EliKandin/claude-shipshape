@@ -321,6 +321,7 @@ function cmdVincular(nombre) {
   if (remoto) remotos.add(remoto)
   escribirJson(archivoProyectos(), { ...proyectos, [nombre]: { ...proyectos[nombre], remotos: [...remotos] } })
   configurarMemoria(raiz, nombre)
+  commitearCambios(`vincular ${nombre}`)
   const falla = sincronizar()
   console.log(
     existia
