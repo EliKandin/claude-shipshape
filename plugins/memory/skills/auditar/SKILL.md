@@ -9,6 +9,10 @@ La plantilla que se audita está en el skill `plantilla`. Leerlo primero si no e
 
 ## 1. El informe mecánico
 
+Si `auditoria revisar` dice que la auditoría está **apagada** en el proyecto, el proyecto tiene su
+propio sistema de docs: no se audita con este skill. Decirlo y parar (se prende con `auditoria
+prender`, sólo si el usuario lo pide).
+
 Desde la carpeta del proyecto (Bash):
 
 ```bash

@@ -129,6 +129,20 @@ try {
   esperar('Recordatorio: auditoría reciente, no avisa', r === '(nada)', r)
   esperar('La fecha de la auditoría queda en la memoria del proyecto', fs.existsSync(path.join(MEMORIA, 'auditoria.json')), '')
 
+  // 4b. Apagada: un proyecto con sistema propio no recibe recordatorio ni revisión.
+  fs.writeFileSync(path.join(MEMORIA, 'auditoria.json'), JSON.stringify({ ultima: '2020-01-01' }))
+  fs.rmSync(env.AUDITORIA_ESTADO, { force: true })
+  correr('apagar')
+  r = hook()
+  esperar('Apagada: sin recordatorio aunque haga mucho que no se audita', r === '(nada)', r)
+  r = correr('revisar')
+  esperar('Apagada: revisar no revisa y dice cómo prenderla', r.includes('apagada') && r.includes('auditoria prender'), r)
+  correr('registrar')
+  esperar('Registrar no prende una auditoría apagada', JSON.parse(fs.readFileSync(path.join(MEMORIA, 'auditoria.json'), 'utf8')).apagada === true, '')
+  correr('prender')
+  r = correr('revisar', '--json')
+  esperar('Prendida: vuelve a revisar', r.includes('"hallazgos"'), r)
+
   // 5. Preparar no pisa lo existente.
   const antes = fs.readFileSync(path.join(REPO, 'CLAUDE.md'), 'utf8')
   r = correr('preparar')

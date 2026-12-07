@@ -12,6 +12,8 @@
 //                                           encabezado de cada archivo, después de revisarlo
 //   auditoria registrar                     anota que hoy se hizo una auditoría completa
 //   auditoria preparar                      crea CLAUDE.md y docs/ con la plantilla (no pisa nada)
+//   auditoria apagar | prender              saca o vuelve a poner un proyecto en la plantilla (apagado:
+//                                           sin recordatorio ni revisión, para un repo con sistema propio)
 //   auditoria hook                          (lo usa Claude Code) recordatorio semanal al abrir sesión
 
 import fs from 'node:fs'
@@ -421,9 +423,22 @@ function marcar(archivos, cubre) {
 // La fecha de la última auditoría completa vive en la memoria del proyecto (viaja entre máquinas).
 const archivoUltima = (raiz) => path.join(carpetaMemoria(raiz), 'auditoria.json')
 
+// Un proyecto apagado tiene su propio sistema de docs: el plugin no lo revisa ni le recuerda nada.
+// La marca vive en el mismo archivo, así que también viaja entre máquinas.
+const estaApagada = (raiz) => leerJson(archivoUltima(raiz), {}).apagada === true
+
+function apagar(apagada) {
+  const raiz = raizDelProyecto(process.cwd())
+  const datos = leerJson(archivoUltima(raiz), {})
+  if (apagada) datos.apagada = true
+  else delete datos.apagada
+  escribirJson(archivoUltima(raiz), datos)
+  console.log(apagada ? 'Auditoría apagada en este proyecto (sin recordatorio ni revisión).' : 'Auditoría prendida en este proyecto.')
+}
+
 function registrar() {
   const raiz = raizDelProyecto(process.cwd())
-  escribirJson(archivoUltima(raiz), { ultima: hoy() })
+  escribirJson(archivoUltima(raiz), { ...leerJson(archivoUltima(raiz), {}), ultima: hoy() })
   console.log(`Auditoría registrada: ${hoy()}.`)
 }
 
@@ -505,6 +520,7 @@ function hook() {
   const raiz = raizDelProyecto(process.env.CLAUDE_PROJECT_DIR || entrada.cwd || process.cwd())
   // Sólo en proyectos que usan la plantilla (tienen CLAUDE.md o docs/).
   if (!fs.existsSync(path.join(raiz, 'CLAUDE.md')) && !fs.existsSync(path.join(raiz, 'docs'))) return
+  if (estaApagada(raiz)) return
   const ultima = leerJson(archivoUltima(raiz), {}).ultima
   const dias = fechaValida(ultima) ? diasDesde(ultima) : null
   if (dias !== null && dias < DIAS_RECORDATORIO) return
@@ -527,7 +543,9 @@ function hook() {
 
 const [, , comando, ...resto] = process.argv
 try {
-  if (comando === 'revisar') {
+  if (comando === 'revisar' && estaApagada(raizDelProyecto(process.cwd()))) {
+    console.log('Auditoría apagada en este proyecto (tiene su propio sistema de docs): no se revisa. Se prende con `auditoria prender`.')
+  } else if (comando === 'revisar') {
     const informe = revisar({ rapido: resto.includes('--rapido') })
     if (resto.includes('--json')) console.log(JSON.stringify(informe, null, 2))
     else mostrar(informe)
@@ -540,7 +558,9 @@ try {
   } else if (comando === 'registrar') registrar()
   else if (comando === 'preparar') preparar()
   else if (comando === 'hook') hook()
-  else console.log('Uso: auditoria revisar [--rapido] [--json] | marcar <archivo>... [--cubre "glob,glob"] | registrar | preparar')
+  else if (comando === 'apagar') apagar(true)
+  else if (comando === 'prender') apagar(false)
+  else console.log('Uso: auditoria revisar [--rapido] [--json] | marcar <archivo>... [--cubre "glob,glob"] | registrar | preparar | apagar | prender')
 } catch (error) {
   if (comando === 'hook') process.exit(0) // Un hook roto no frena la sesión.
   console.error(String(error.message || error))
