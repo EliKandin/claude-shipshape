@@ -152,8 +152,25 @@ function todasLasSesiones(p) {
   return nombres.map((n) => leerJson(path.join(carpetaSesiones(p), n))).filter(Boolean);
 }
 
-// Viva = no avisó que terminó y su proceso sigue existiendo.
-const estaViva = (s) => !s.fin && procesoVivo(s.pid);
+// Viva = su proceso de Claude Code sigue existiendo. El aviso de fin (SessionEnd) NO cuenta: Claude
+// Code lo puede disparar sin que el proceso se cierre (por ejemplo, al cambiar de sesión desde el
+// IDE), y una sesión dada por muerta así perdía su registro aunque siguiera abierta. El aviso sólo
+// dice si cerró prolijo.
+const estaViva = (s) => procesoVivo(s.pid);
+
+// Log de eventos del proyecto (aperturas, cierres, registros, borrados): para poder diagnosticar con
+// datos qué pasó. Cuando pasa de ~200 KB se queda con la segunda mitad.
+function registrarEvento(p, texto) {
+  try {
+    const archivo = path.join(carpetaProyecto(p), 'eventos.log');
+    fs.mkdirSync(path.dirname(archivo), { recursive: true });
+    fs.appendFileSync(archivo, `${ahora()} ${texto}\n`);
+    const tamano = fs.statSync(archivo).size;
+    if (tamano > 200 * 1024) fs.writeFileSync(archivo, fs.readFileSync(archivo, 'utf8').slice(Math.floor(tamano / 2)));
+  } catch {
+    // El log nunca frena nada.
+  }
+}
 
 function archivosDe(p, id) {
   try {
@@ -171,7 +188,7 @@ function archivosDe(p, id) {
 function buscarSesion(sesiones, sid, pid) {
   return (
     sesiones.find((s) => s.sids.includes(sid)) ||
-    sesiones.find((s) => s.pid && s.pid === pid && !s.fin && procesoVivo(pid)) ||
+    sesiones.find((s) => s.pid && s.pid === pid && procesoVivo(pid)) ||
     null
   );
 }
@@ -210,9 +227,12 @@ function registrarSesion(p, sid, pid, arbol) {
     const otrasVivas = sesiones.filter((s) => s !== sesion && estaViva(s));
     const hayMain = otrasVivas.some((s) => s.rol === 'main');
 
-    if (sesion && !sesion.fin && sesion.pid === pid) {
-      // La misma sesión de siempre (compactación, /clear): sólo suma el session_id nuevo.
+    if (sesion && sesion.pid === pid) {
+      // La misma sesión de siempre, en el mismo proceso (compactación, /clear, o un aviso de fin que
+      // no cerró el proceso): sólo suma el session_id nuevo y borra el fin si lo tenía.
       if (!sesion.sids.includes(sid)) sesion.sids.push(sid);
+      if (sesion.fin) registrarEvento(p, `${sesion.etiqueta} sigue viva después de un aviso de fin (${sesion.fin.motivo})`);
+      sesion.fin = null;
       escribirJson(archivoSesion(p, sesion.id), sesion);
       return { sesion, nueva: false };
     }
@@ -237,6 +257,7 @@ function registrarSesion(p, sid, pid, arbol) {
     };
     if (!sesion.sids.includes(sid)) sesion.sids.push(sid);
     escribirJson(archivoSesion(p, sesion.id), sesion);
+    registrarEvento(p, `registro: ${etiqueta} (sesión ${sid}, proceso ${pid}; otras vivas: ${otrasVivas.map((s) => `${s.etiqueta}/${s.pid}`).join(', ') || 'ninguna'})`);
 
     // La nota arranca con su encabezado; la sesión después le agrega renglones.
     const nota = archivoNota(p, sesion.id);
@@ -257,6 +278,7 @@ function limpiarMuertas(p, arbol) {
     const tienePendientes = archivosDe(p, s.id).some((a) => pendientes.has(claveRuta(a.ruta)));
     if (tienePendientes) continue;
     if (s.coordinada && !s.cierre) continue;
+    registrarEvento(p, `borrado: ${s.etiqueta} (proceso ${s.pid} terminado, sin pendientes)`);
     borrarSesion(p, s.id);
   }
 }
@@ -562,9 +584,12 @@ function hook() {
   if (evento === 'SessionEnd') {
     if (entrada.reason === 'clear') return;
     const sesion = buscarSesion(todasLasSesiones(p), sid, pid);
+    registrarEvento(p, `aviso de fin: ${sesion?.etiqueta || 'sesión sin registro'} (sesión ${sid}, proceso ${pid}, motivo ${entrada.reason})`);
     if (sesion) escribirJson(archivoSesion(p, sesion.id), { ...sesion, fin: { motivo: entrada.reason, hora: ahora() } });
     return;
   }
+
+  if (evento === 'SessionStart') registrarEvento(p, `apertura (${entrada.source || '?'}): sesión ${sid}, proceso ${pid}`);
 
   // Cualquier otro evento registra la sesión si hace falta (así funciona aunque SessionStart no haya
   // corrido) y anota la actividad.

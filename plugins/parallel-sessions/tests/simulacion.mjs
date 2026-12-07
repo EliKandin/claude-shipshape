@@ -165,11 +165,21 @@ try {
   r = bash(A.pid, 'sid-a', 'npx wrangler pages deploy dist');
   esperar('A sola: deploy bloqueado por cambios de sesiones cerradas', decision(r) === 'deny' && texto(r).includes('de otra sesión'), texto(r));
 
-  // 8d. Se cierra la main con una paralela abierta: la paralela se entera, y la próxima sesión es main.
+  // 8c2. Un aviso de fin con el proceso todavía vivo (pasa al cambiar de sesión desde el IDE): la
+  // sesión sigue contando como viva y conserva su registro; la que se abre es paralela.
   const D = dormir();
-  hook(D.pid, 'sid-d', 'SessionStart', { source: 'startup' });
+  hook(A.pid, 'sid-a', 'SessionEnd', { reason: 'other' });
+  r = hook(D.pid, 'sid-d', 'SessionStart', { source: 'startup' });
+  esperar('Aviso de fin con el proceso vivo: la main sigue siendo main y la nueva es paralela', texto(r).includes('sos paralela-3'), texto(r));
+  r = hook(A.pid, 'sid-a', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('La main sigue con su registro y se entera de la nueva', texto(r).includes('Se abrió otra sesión') && texto(r).includes('paralela-3'), texto(r));
+
+  // 8d. Se cierra la main (su proceso termina) con una paralela abierta: la paralela se entera, y la
+  // próxima sesión es main.
   hook(D.pid, 'sid-d', 'UserPromptSubmit', { prompt: 'x' });
   hook(A.pid, 'sid-a', 'SessionEnd', { reason: 'prompt_input_exit' });
+  A.kill();
+  await new Promise((ok) => setTimeout(ok, 300));
   r = hook(D.pid, 'sid-d', 'UserPromptSubmit', { prompt: 'x' });
   esperar('La paralela se entera de que se cerró la main', texto(r).includes('La main se cerró'), texto(r));
   const E = dormir();

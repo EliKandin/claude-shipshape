@@ -70,7 +70,10 @@ Desde la consola de una sesión (Bash), en la carpeta del repo:
 - Los datos van a `~/.claude/bitacora/datos/<repo>/`, fuera de los repos. Cada sesión escribe sólo
   sus propios archivos (registro, lista de archivos, nota), así nunca dos sesiones escriben el mismo
   archivo a la vez.
-- Una sesión está "viva" si no avisó su fin y su proceso (`CLAUDE_PID`) existe.
+- Una sesión está "viva" mientras su proceso de Claude Code (`CLAUDE_PID`) exista. El aviso de fin
+  no cuenta: Claude Code lo puede disparar sin cerrar el proceso (por ejemplo, al cambiar de sesión
+  desde el IDE). Cada proyecto tiene un `eventos.log` con aperturas, avisos de fin, registros y
+  borrados, para diagnosticar.
 - Si algo falla, el hook deja pasar la acción y anota el error en `~/.claude/bitacora/errores.log`
   (`bitacora estado` lo muestra). Un hook roto nunca frena el trabajo.
 
