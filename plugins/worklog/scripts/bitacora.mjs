@@ -233,8 +233,10 @@ try {
   else if (comando === 'pasar') coordinacion.cmdPasar(resto[0], resto.slice(1).join(' ').trim());
   else console.log(USO);
 } catch (error) {
-  anotarError(error);
-  if (comando !== 'hook') {
+  // Un hook falla en silencio y deja el error en errores.log (que `estado` muestra); un comando se lo
+  // muestra a quien lo corrió, que ya lo ve.
+  if (comando === 'hook') anotarError(error);
+  else {
     console.error(error.message || error);
     process.exitCode = 1;
   }
