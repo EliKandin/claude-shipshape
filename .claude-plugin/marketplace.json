@@ -1,7 +1,7 @@
 {
   "name": "shipshape",
   "description": "Infra de trabajo para Claude Code: sesiones paralelas coordinadas y pendientes en GitHub Issues.",
-  "owner": { "name": "EliKandin" },
+  "owner": { "name": "Elias Kandin", "url": "https://github.com/EliKandin" },
   "plugins": [
     {
       "name": "parallel-sessions",

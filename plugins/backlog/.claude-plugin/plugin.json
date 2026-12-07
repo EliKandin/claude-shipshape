@@ -1,8 +1,8 @@
 {
   "name": "backlog",
   "description": "Pendientes en GitHub Issues: etiquetas estándar, resumen priorizado (con el avance de cada módulo) y reglas para anotar y cerrar lo que surge.",
-  "version": "1.0.0",
-  "author": { "name": "EliKandin" },
+  "version": "1.0.1",
+  "author": { "name": "Elias Kandin", "url": "https://github.com/EliKandin" },
   "license": "MIT",
   "repository": "https://github.com/EliKandin/claude-shipshape"
 }

@@ -38,4 +38,5 @@ Actualizar: `claude plugin marketplace update shipshape` y después
 
 ## Licencia
 
-MIT
+[MIT](LICENSE) © 2026 Elias Kandin. Cada plugin lleva su copia de la licencia, porque al instalarlo
+se copia sólo su carpeta.

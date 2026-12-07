@@ -40,3 +40,7 @@ Una lista de pendientes en un archivo o una memoria se desordena: mezcla el esta
 y el historial; lo hecho no se borra porque nadie se acuerda; y con varias sesiones todas escriben el
 mismo archivo. Con issues, cada pendiente es independiente, se cierra solo desde el commit que lo
 resuelve, se filtra por prioridad y se ve desde la web o el celular.
+
+## Licencia
+
+[MIT](LICENSE) © 2026 Elias Kandin.

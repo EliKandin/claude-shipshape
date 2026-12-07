@@ -106,3 +106,7 @@ Simula varias sesiones sobre un repo temporal y comprueba roles, avisos, bloqueo
 ## Licencia
 
 MIT
+
+## Licencia
+
+[MIT](LICENSE) © 2026 Elias Kandin.
