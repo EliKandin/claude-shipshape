@@ -10,7 +10,9 @@ description: "Prepara un proyecto con la plantilla de conocimiento (plugin memor
    su memoria.
 2. `auditoria preparar` desde la carpeta del proyecto: crea `CLAUDE.md` y los docs base que falten.
    **No pisa nada**: si ya hay un `CLAUDE.md` o documentos propios, se adaptan a mano en vez de
-   duplicarlos.
+   duplicarlos. Antes, separar los **documentos de consumo** (ver `plantilla`: README, CHANGELOG, lo
+   que está en `files` del `package.json`): esos no se tocan, sólo se suman al mapa. Ante la duda de
+   si un documento es de consumo, preguntar.
 3. Completar, verificando cada dato en el código:
    - el `CLAUDE.md` (qué es, mapa de docs, Puesta en marcha, comandos, reglas);
    - los docs con lo que ya está decidido. Si el conocimiento vive en la memoria, se **reescribe**

@@ -9,6 +9,9 @@ mantenerlo al día**. Es parte de [claude-shipshape](../../README.md).
   los comandos y las reglas; y `docs/` con el alcance, un doc por panel o módulo, las reglas
   generales, el modelo de datos, la arquitectura y la seguridad. Cada doc dice lo vigente, con su
   porqué y lo descartado, y se actualiza en el mismo commit que el código.
+- **Documentos de consumo** (fuera de la plantilla): los que se publican para quien usa el proyecto
+  (README, CHANGELOG, lo que viaja en el paquete). No se mueven ni se reformatean; el mapa los nombra
+  y la auditoría sólo busca contradicciones.
 - **En la memoria de Claude**: sólo el estado ("dónde quedamos"), cómo trabajar con el usuario en ese
   proyecto y punteros externos.
 

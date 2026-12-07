@@ -36,6 +36,14 @@ Regla madre: **lo valioso va versionado en el repo**. La memoria de Claude es lo
 - **Se actualiza en el mismo commit** que el código que lo cambia.
 - No repite lo que se saca del código (columnas, listas de archivos): apunta al archivo.
 
+**Documentos de consumo**: los que se publican para quien **usa** el proyecto, no para quien lo
+desarrolla. Son el `README`, el `CHANGELOG` y todo lo que viaja en el paquete (la lista `files` del
+`package.json`), por ejemplo las guías y decisiones de una librería. Quedan **fuera de la
+plantilla**: no se mueven a `docs/`, no llevan `verificado` ni `cubre` y no se reescriben con su
+formato (pueden ser un registro que sólo crece, si así sirven a quien los lee). El mapa del
+`CLAUDE.md` los nombra con cuándo leerlos. Lo único que se les revisa es que no contradigan el código
+ni los docs.
+
 ## En la memoria (la del proyecto)
 
 - `estado.md`: dónde quedamos y qué sigue. Corto.

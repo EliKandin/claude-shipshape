@@ -33,6 +33,8 @@ Buscar, además de lo del informe:
 - cosas en el lugar equivocado (una decisión del sistema en la memoria va al doc; algo que vale para
   todos los proyectos va al global; un pendiente va a un issue si el repo usa `backlog`);
 - duplicados; estados con fecha o pendientes en los docs (la plantilla no los permite);
+- en los **documentos de consumo** (ver `plantilla`): sólo contradicciones con el código o los docs.
+  Su formato no se audita y nunca se corrigen solos: lo que se encuentre es categoría 2;
 - en los docs con hallazgos `codigo-cambio`: leer el diff (`git log -p --since=<verificado> --
   <globs de cubre>`) y ver si el doc sigue diciendo la verdad.
 
