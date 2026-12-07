@@ -47,7 +47,7 @@ cambió hoy.
 
 ## Comandos
 
-`auditoria revisar [--rapido] [--json]` · `auditoria marcar <archivo>... [--cubre "glob,glob"]` ·
+`auditoria revisar [--rapido [--desde AAAA-MM-DD]] [--json]` · `auditoria marcar <archivo>... [--cubre "glob,glob"]` ·
 `auditoria registrar` · `auditoria preparar` (crea `CLAUDE.md` y `docs/` base sin pisar nada; el
 skill `preparar-proyecto` guía el resto).
 

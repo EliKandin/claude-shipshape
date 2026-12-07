@@ -14,6 +14,10 @@ bitacora <comando>
 
 ## Pasos
 
+0. **Desde cuándo**: `bitacora inicio` da el día (AAAA-MM-DD) en que arrancó la sesión más vieja
+   que quedó en la bitácora. Es hoy, salvo que el cierre se haga tarde: entonces cubre desde ese día
+   (decírselo al usuario). Abajo, **DIA** es esa fecha.
+
 1. **Estado**: `bitacora estado`. Muestra cada sesión (abierta,
    cerrada o muerta, y si hizo su cierre), sus archivos sin commitear, los cambios que ninguna sesión
    anotó, los puertos de procesos de desarrollo y los errores del hook.
@@ -32,7 +36,7 @@ bitacora <comando>
    - Los propios de la main: commitearlos normalmente.
 
 4. **Leer la bitácora completa** (`bitacora ver`: foco, notas y traspasos de cada sesión) y el
-   `git log` del día. Los traspasos sin recibir se mencionan en el resumen.
+   `git log --since="DIA 00:00"` (con la hora: sólo la fecha, git la toma a la hora actual). Los traspasos sin recibir se mencionan en el resumen.
 
 5. **Memorias**: cada sesión ya actualizó las de su parte. Acá sólo:
    - revisar que el índice (`MEMORY.md`) tenga una línea por cada memoria nueva y nada duplicado;
@@ -42,12 +46,12 @@ bitacora <comando>
    - corregir contradicciones entre memorias si las notas las muestran.
    Sólo con Edit, cambios puntuales.
 
-6. **Docs al día**: si el plugin `memory` está instalado, `auditoria revisar --rapido`: lista los
-   docs cuyo código cambió hoy y no se actualizaron. Si los hay, actualizarlos (o, si no es obvio
+6. **Docs al día**: si el plugin `memory` está instalado, `auditoria revisar --rapido --desde DIA`:
+   lista los docs cuyo código cambió desde ese día y no se actualizaron. Si los hay, actualizarlos (o, si no es obvio
    qué cambiar, mencionarlo en el resumen para el próximo `/auditar`).
 
-7. **Pendientes**: si el plugin `backlog` está instalado y el repo lo usa, `pendientes ver --hoy`
-   (issues abiertos y cerrados hoy) y sumarlo al resumen.
+7. **Pendientes**: si el plugin `backlog` está instalado y el repo lo usa, `pendientes ver --desde DIA`
+   (issues abiertos y cerrados desde ese día) y sumarlo al resumen.
 
 8. **Resumen del día** para el usuario: qué se hizo por sesión (1 o 2 líneas cada una), commits,
    qué quedó pendiente para mañana. Push o deploy: sólo si el usuario lo pide.

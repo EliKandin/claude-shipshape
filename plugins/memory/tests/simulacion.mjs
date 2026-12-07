@@ -118,6 +118,24 @@ try {
   r = correr('revisar', '--rapido')
   esperar('Rápido: si el doc también se tocó hoy, no avisa', !r.includes('docs/paneles/ventas.md'), r)
 
+  // 3b. Cierre atrasado: --desde mira desde esa fecha, no sólo hoy.
+  const haceDias = (n) => new Date(Date.now() - n * 86400000)
+  const commitDel = (dia, archivo) => {
+    const fechaGit = dia.toISOString()
+    const envFecha = { ...env, GIT_AUTHOR_DATE: fechaGit, GIT_COMMITTER_DATE: fechaGit }
+    execFileSync('git', ['-C', REPO, 'add', archivo], { env: envFecha, stdio: 'ignore' })
+    execFileSync('git', ['-C', REPO, 'commit', '-q', '-m', archivo, '--', archivo], { env: envFecha, stdio: 'ignore' })
+  }
+  escribir('docs/paneles/stock.md', '---\nverificado: 2000-01-01\ncubre:\n  - "apps/api/src/stock/**"\n---\n\n# Stock\n')
+  commitDel(haceDias(3), 'docs/paneles/stock.md')
+  escribir('apps/api/src/stock/servicio.ts', '// stock\n')
+  commitDel(haceDias(2), 'apps/api/src/stock/servicio.ts')
+  r = correr('revisar', '--rapido')
+  esperar('Rápido sin --desde: lo de anteayer no cuenta', !r.includes('docs/paneles/stock.md'), r)
+  const diaDesde = haceDias(3).toLocaleDateString('sv-SE')
+  r = correr('revisar', '--rapido', '--desde', diaDesde)
+  esperar('Rápido con --desde: avisa el código que cambió desde esa fecha', r.includes('docs/paneles/stock.md') && r.includes(`el ${diaDesde}`), r)
+
   // 4. Recordatorio semanal: sin auditoría registrada avisa una vez por día; registrada, no.
   r = hook()
   esperar('Recordatorio: nunca se auditó', r.includes('nunca se hizo una auditoría'), r)

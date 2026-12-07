@@ -1,7 +1,7 @@
 {
   "name": "memory",
   "description": "Plantilla de conocimiento de cada proyecto (CLAUDE.md + docs/ en el repo, la memoria sólo para el estado) y su auditoría: corrige solo lo que quedó viejo, informa antes lo que llama la atención y pide decisión en lo demás.",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "author": { "name": "Elias Kandin", "url": "https://github.com/EliKandin" },
   "license": "MIT",
   "repository": "https://github.com/EliKandin/claude-shipshape"

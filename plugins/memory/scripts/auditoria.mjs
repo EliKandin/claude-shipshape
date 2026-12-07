@@ -6,8 +6,9 @@
 // criterio lo revisa Claude con el skill /auditar, partiendo de este informe.
 //
 // Comandos (desde la carpeta del proyecto):
-//   auditoria revisar [--rapido] [--json]   informe de hallazgos (--rapido: sólo los docs cuyo código
-//                                           cambió hoy, para el cierre del día)
+//   auditoria revisar [--rapido [--desde AAAA-MM-DD]] [--json]   informe de hallazgos (--rapido: sólo
+//                                           los docs cuyo código cambió hoy, o desde esa fecha si el
+//                                           cierre del día se hace tarde)
 //   auditoria marcar <archivo>... [--cubre "glob,glob"]   anota `verificado: <hoy>` (y `cubre`) en el
 //                                           encabezado de cada archivo, después de revisarlo
 //   auditoria registrar                     anota que hoy se hizo una auditoría completa
@@ -182,7 +183,7 @@ const NATIVOS = new Set(['install', 'i', 'add', 'remove', 'update', 'exec', 'dlx
 // ---------------------------------------------------------------------------------------------
 // Revisión
 
-function revisar({ rapido = false } = {}) {
+function revisar({ rapido = false, desdeDia = null } = {}) {
   const raiz = raizDelProyecto(process.cwd())
   const hallazgos = []
   const sinRevisar = []
@@ -293,7 +294,7 @@ function revisar({ rapido = false } = {}) {
       if (rapido) {
         docConCambiosSinCommitear = Boolean(git(raiz, 'status', '--porcelain', '--', rel))
         const ultimoDoc = git(raiz, 'log', '-1', '--format=%cI', '--', rel)
-        const inicioHoy = `${hoy()}T00:00:00`
+        const inicioHoy = `${desdeDia || hoy()}T00:00:00`
         desde = ultimoDoc && Date.parse(ultimoDoc) > Date.parse(inicioHoy) ? ultimoDoc : inicioHoy
       } else if (fechaValida(datos.verificado)) {
         desde = `${datos.verificado}T00:00:00`
@@ -309,7 +310,7 @@ function revisar({ rapido = false } = {}) {
             agregar({
               tipo: 'codigo-cambio',
               archivo: rel,
-              detalle: `${archivos.length} archivo(s) de su código cambiaron desde ${rapido ? 'hoy' : `la verificación (${desde})`}: ${archivos.slice(0, 8).join(', ')}${archivos.length > 8 ? '…' : ''}.`,
+              detalle: `${archivos.length} archivo(s) de su código cambiaron desde ${rapido ? (desdeDia && desdeDia !== hoy() ? `el ${desdeDia}` : 'hoy') : `la verificación (${desde})`}: ${archivos.slice(0, 8).join(', ')}${archivos.length > 8 ? '…' : ''}.`,
             })
           }
         } catch (error) {
@@ -528,7 +529,10 @@ function hook() {
 const [, , comando, ...resto] = process.argv
 try {
   if (comando === 'revisar') {
-    const informe = revisar({ rapido: resto.includes('--rapido') })
+    const i = resto.indexOf('--desde')
+    const desdeDia = i >= 0 ? resto[i + 1] : null
+    if (desdeDia && !fechaValida(desdeDia)) throw new Error('--desde lleva una fecha AAAA-MM-DD.')
+    const informe = revisar({ rapido: resto.includes('--rapido'), desdeDia })
     if (resto.includes('--json')) console.log(JSON.stringify(informe, null, 2))
     else mostrar(informe)
   } else if (comando === 'marcar') {
@@ -540,7 +544,7 @@ try {
   } else if (comando === 'registrar') registrar()
   else if (comando === 'preparar') preparar()
   else if (comando === 'hook') hook()
-  else console.log('Uso: auditoria revisar [--rapido] [--json] | marcar <archivo>... [--cubre "glob,glob"] | registrar | preparar')
+  else console.log('Uso: auditoria revisar [--rapido [--desde AAAA-MM-DD]] [--json] | marcar <archivo>... [--cubre "glob,glob"] | registrar | preparar')
 } catch (error) {
   if (comando === 'hook') process.exit(0) // Un hook roto no frena la sesión.
   console.error(String(error.message || error))

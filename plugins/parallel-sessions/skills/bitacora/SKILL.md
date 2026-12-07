@@ -46,6 +46,7 @@ por qué" en su nota.
 - `bitacora ver`: la vista completa de arriba.
 - `bitacora foco "<texto>"`: declara el foco de esta sesión.
 - `bitacora pasar <destino> "<texto>"`: traspasa una tarea.
+- `bitacora inicio`: el día en que arrancó la sesión más vieja de la bitácora (lo usa `/cierre-dia`).
 - `bitacora estado`: sesiones, archivos sin commitear de cada una, cambios sin dueño, puertos de
   desarrollo abiertos y errores del hook.
 - `bitacora mis-archivos`: los archivos de esta sesión con cambios sin commitear.

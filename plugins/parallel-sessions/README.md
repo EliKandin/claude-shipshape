@@ -57,6 +57,7 @@ Desde la consola de una sesión (Bash), en la carpeta del repo:
 | `bitacora ver` | La bitácora completa: foco, notas, carpetas y pendientes de cada sesión |
 | `bitacora foco "<texto>"` | Declara en qué está trabajando esta sesión |
 | `bitacora pasar <main\|paralela-N\|nueva> "<texto>"` | Pasa una tarea a otra sesión |
+| `bitacora inicio` | El día en que arrancó la sesión más vieja de la bitácora (desde ahí cubre `/cierre-dia`, aunque se haga tarde) |
 | `bitacora estado` | Sesiones, archivos sin commitear de cada una, cambios sin dueño, puertos de desarrollo abiertos |
 | `bitacora mis-archivos` | Los archivos de esta sesión con cambios sin commitear |
 | `bitacora limpiar` | Borra los datos del día (lo usa `/cierre-dia`) |

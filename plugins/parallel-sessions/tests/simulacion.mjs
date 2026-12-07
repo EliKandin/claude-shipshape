@@ -191,6 +191,17 @@ try {
   // 9. Estado y limpieza.
   s = cli(A.pid, 'sid-a', 'estado');
   esperar('estado lista las sesiones', s.includes('[main]') && s.includes('[paralela-1]') && s.includes('[paralela-2]'), s);
+  // inicio: el día de la sesión más vieja (un cierre atrasado cubre desde ese día).
+  const dos = (n) => String(n).padStart(2, '0');
+  const fechaLocal = (d) => `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
+  s = cli(A.pid, 'sid-a', 'inicio').trim();
+  esperar('inicio: con sesiones de hoy, es hoy', s === fechaLocal(new Date()), s);
+  const carpetaSesiones = path.join(os.homedir(), '.claude', 'bitacora', 'datos', CLAVE, 'sesiones');
+  const archivoA = fs.readdirSync(carpetaSesiones).map((n) => path.join(carpetaSesiones, n)).find((f) => fs.readFileSync(f, 'utf8').includes('sid-a'));
+  const ayer = new Date(Date.now() - 26 * 3600 * 1000);
+  fs.writeFileSync(archivoA, JSON.stringify({ ...JSON.parse(fs.readFileSync(archivoA, 'utf8')), inicio: ayer.toISOString() }));
+  s = cli(A.pid, 'sid-a', 'inicio').trim();
+  esperar('inicio: con una sesión de ayer sin cerrar, es ayer', s === fechaLocal(ayer), s);
   s = cli(A.pid, 'sid-a', 'limpiar');
   esperar('limpiar se niega con cambios sin commitear', s.includes('sin commitear'), s);
 } catch (error) {

@@ -952,6 +952,16 @@ function cmdLimpiar(forzar) {
   console.log('Bitácora limpia.');
 }
 
+// Desde qué día cubre el cierre: el día (local) en que arrancó la sesión más vieja que sigue en la
+// bitácora. Si el cierre se hace tarde (al día siguiente), así no se saltea lo de ayer.
+function cmdInicio() {
+  const p = proyectoActual();
+  const inicios = todasLasSesiones(p).map((s) => s.inicio).filter(Boolean).sort();
+  const fecha = new Date(inicios[0] || ahora());
+  const dos = (n) => String(n).padStart(2, '0');
+  console.log(`${fecha.getFullYear()}-${dos(fecha.getMonth() + 1)}-${dos(fecha.getDate())}`);
+}
+
 // ---------------------------------------------------------------------------------------------
 
 const [, , comando, ...resto] = process.argv;
@@ -963,8 +973,9 @@ try {
   else if (comando === 'limpiar') cmdLimpiar(resto.includes('--forzar'));
   else if (comando === 'foco') cmdFoco(resto.join(' ').trim());
   else if (comando === 'ver') cmdVer();
+  else if (comando === 'inicio') cmdInicio();
   else if (comando === 'pasar') cmdPasar(resto[0], resto.slice(1).join(' ').trim());
-  else console.log('Uso: bitacora estado | ver | foco "<texto>" | pasar <main|paralela-N|nueva> "<texto>" | mis-archivos | cierre-hecho | limpiar [--forzar]');
+  else console.log('Uso: bitacora estado | ver | inicio | foco "<texto>" | pasar <main|paralela-N|nueva> "<texto>" | mis-archivos | cierre-hecho | limpiar [--forzar]');
 } catch (error) {
   anotarError(error);
   if (comando !== 'hook') console.error(error);
