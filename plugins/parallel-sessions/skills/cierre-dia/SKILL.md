@@ -36,7 +36,8 @@ bitacora <comando>
    - Los propios de la main: commitearlos normalmente.
 
 4. **Leer la bitácora completa** (`bitacora ver`: foco, notas y traspasos de cada sesión) y el
-   `git log --since="DIA 00:00"` (con la hora: sólo la fecha, git la toma a la hora actual). Los traspasos sin recibir se mencionan en el resumen.
+   `git log --since="DIA 00:00"` (el `00:00` hace falta: con la fecha sola, git toma esa fecha a la
+   hora actual y se pierde lo de la mañana). Los traspasos sin recibir se mencionan en el resumen.
 
 5. **Memorias**: cada sesión ya actualizó las de su parte. Acá sólo:
    - revisar que el índice (`MEMORY.md`) tenga una línea por cada memoria nueva y nada duplicado;

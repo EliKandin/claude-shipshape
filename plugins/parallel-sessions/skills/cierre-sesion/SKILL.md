@@ -5,7 +5,7 @@ description: Cierre de UNA sesión de Claude Code que trabajó en paralelo con o
 
 # Cierre de sesión (bitácora de sesiones paralelas)
 
-La bitácora la llevan los hooks del plugin `bitacora`.
+La bitácora la llevan los hooks del plugin `parallel-sessions`.
 Correr sus comandos con la herramienta **Bash**, desde la carpeta del repo: así reciben el id de esta
 sesión (`CLAUDE_CODE_SESSION_ID`).
 
