@@ -308,12 +308,16 @@ function cmdVincular(nombre) {
   let copiados = 0
   if (!existia) {
     fs.mkdirSync(destino, { recursive: true })
+    // Copia la carpeta entera, subcarpetas incluidas (por ejemplo, resumenes/ con el archivo de cada día).
+    let entradas = []
     try {
-      for (const archivo of fs.readdirSync(local)) {
-        fs.copyFileSync(path.join(local, archivo), path.join(destino, archivo))
-        copiados++
-      }
+      entradas = fs.readdirSync(local)
     } catch {}
+    for (const entrada of entradas) {
+      const origen = path.join(local, entrada)
+      fs.cpSync(origen, path.join(destino, entrada), { recursive: true })
+      copiados += fs.statSync(origen).isDirectory() ? fs.readdirSync(origen, { recursive: true }).filter((n) => fs.statSync(path.join(origen, n)).isFile()).length : 1
+    }
   }
   const proyectos = leerProyectos()
   const remoto = remotoDe(raiz)
