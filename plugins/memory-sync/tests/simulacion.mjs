@@ -38,6 +38,9 @@ function maquina(nombre) {
       CLAUDE_MEMORIA_CLAUDE_MD: path.join(raiz, 'CLAUDE.md'),
       CLAUDE_MEMORIA_PROYECTOS: path.join(raiz, 'projects'),
       GIT_AUTHOR_NAME: nombre, GIT_AUTHOR_EMAIL: 'p@example.com', GIT_COMMITTER_NAME: nombre, GIT_COMMITTER_EMAIL: 'p@example.com',
+      // Sin el ignore global de git de la máquina real (Claude Code puede crearlo): cada "máquina"
+      // de la prueba arranca sin nada ignorado.
+      XDG_CONFIG_HOME: path.join(raiz, 'config'),
     },
   }
 }

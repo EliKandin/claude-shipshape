@@ -1,6 +1,6 @@
 ---
 name: bitacora
-description: "Bitácora de sesiones paralelas (plugin instalado). Al arrancar una sesión en un repo git, Claude tiene que recibir un aviso marcado [Bitácora de sesiones]; si NO lo recibió, los hooks no corrieron: avisale al usuario en una línea. Usar también para explicar cómo funciona, ver el estado (bitacora estado), apagarla o prenderla en un repo."
+description: "Bitácora de sesiones paralelas (plugin instalado). Al arrancar una sesión en un repo git, Claude tiene que recibir un aviso marcado [Bitácora de sesiones]; si NO lo recibió, los hooks no corrieron: avisale al usuario en una línea. Usar también para explicar cómo funciona, o ver el estado (bitacora estado)."
 ---
 
 # Bitácora de sesiones paralelas
@@ -50,7 +50,8 @@ por qué" en su nota.
   desarrollo abiertos y errores del hook.
 - `bitacora mis-archivos`: los archivos de esta sesión con cambios sin commitear.
 - `bitacora cierre-hecho`: marca el cierre de esta sesión.
-- `bitacora apagar` / `bitacora prender`: apaga o prende la bitácora en ese repo.
+- Para no usarla en un repo se apaga el plugin ahí (README de claude-shipshape, "Apagar los plugins
+  en un repo").
 - `bitacora limpiar [--forzar]`: borra los datos del día (lo usa `/cierre-dia`).
 
 Si `bitacora` no está en el PATH, la ruta completa del script viene en los avisos de la bitácora.

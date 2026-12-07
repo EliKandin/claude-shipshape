@@ -6,8 +6,8 @@
 //
 // Se usa de dos maneras:
 //   - Como hook de Claude Code:  node bitacora.mjs hook   (lee el evento por stdin)
-//   - A mano o desde un skill:   bitacora <comando>   (estado, mis-archivos, cierre-hecho, apagar,
-//                                prender, limpiar). `bitacora` es el atajo de bin/; equivale a
+//   - A mano o desde un skill:   bitacora <comando>   (estado, mis-archivos, cierre-hecho,
+//                                limpiar...). `bitacora` es el atajo de bin/; equivale a
 //                                node bitacora.mjs <comando>.
 //
 // Los datos van a ~/.claude/bitacora/ (fuera de los repos y fuera de la carpeta del plugin, así
@@ -123,7 +123,6 @@ function proyectoDe(carpeta) {
 }
 
 const carpetaProyecto = (p) => path.join(DATOS, p.clave);
-const estaApagado = (p) => fs.existsSync(path.join(carpetaProyecto(p), 'APAGADO'));
 
 // ---------------------------------------------------------------------------------------------
 // Sesiones
@@ -578,7 +577,7 @@ function hook() {
   const sid = entrada.session_id;
   const pid = Number(process.env.CLAUDE_PID) || null;
   const p = proyectoDe(entrada.cwd || process.cwd());
-  if (!p || !sid || estaApagado(p)) return;
+  if (!p || !sid) return;
 
   // Fin de sesión: sólo marcarla (hay 1,5 s de margen). Un /clear no termina la sesión.
   if (evento === 'SessionEnd') {
@@ -904,7 +903,7 @@ function cmdEstado() {
   const actual = sesionActual(p);
   const sesiones = todasLasSesiones(p).sort((a, b) => a.inicio.localeCompare(b.inicio));
   const cambios = cambiosSinCommitear(p.arbol);
-  console.log(`Bitácora de ${p.proyecto}${estaApagado(p) ? '  (APAGADA)' : ''}\n`);
+  console.log(`Bitácora de ${p.proyecto}\n`);
   if (!sesiones.length) console.log('Sin sesiones registradas.');
   const atribuidos = new Set();
   for (const s of sesiones) {
@@ -929,14 +928,6 @@ function cmdEstado() {
   } catch {}
 }
 
-function cmdApagar(apagar) {
-  const p = proyectoActual();
-  const marca = path.join(carpetaProyecto(p), 'APAGADO');
-  fs.mkdirSync(carpetaProyecto(p), { recursive: true });
-  if (apagar) fs.writeFileSync(marca, `Apagada el ${ahora()}\n`);
-  else fs.rmSync(marca, { force: true });
-  console.log(`Bitácora ${apagar ? 'APAGADA' : 'prendida'} para ${p.proyecto}.`);
-}
 
 // Cierre del día: borra lo de las sesiones cerradas y vacía la lista y la nota de las abiertas.
 // Se niega si quedan cambios sin commitear, salvo con --forzar.
@@ -969,13 +960,11 @@ try {
   else if (comando === 'mis-archivos') cmdMisArchivos();
   else if (comando === 'estado') cmdEstado();
   else if (comando === 'cierre-hecho') cmdCierreHecho();
-  else if (comando === 'apagar') cmdApagar(true);
-  else if (comando === 'prender') cmdApagar(false);
   else if (comando === 'limpiar') cmdLimpiar(resto.includes('--forzar'));
   else if (comando === 'foco') cmdFoco(resto.join(' ').trim());
   else if (comando === 'ver') cmdVer();
   else if (comando === 'pasar') cmdPasar(resto[0], resto.slice(1).join(' ').trim());
-  else console.log('Uso: bitacora estado | ver | foco "<texto>" | pasar <main|paralela-N|nueva> "<texto>" | mis-archivos | cierre-hecho | apagar | prender | limpiar [--forzar]');
+  else console.log('Uso: bitacora estado | ver | foco "<texto>" | pasar <main|paralela-N|nueva> "<texto>" | mis-archivos | cierre-hecho | limpiar [--forzar]');
 } catch (error) {
   anotarError(error);
   if (comando !== 'hook') console.error(error);

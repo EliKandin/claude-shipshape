@@ -37,6 +37,30 @@ Actualizar: `claude plugin marketplace update shipshape` y después
 `claude plugin update <plugin>@shipshape`, o activar la actualización automática del marketplace en
 `/plugin` → Marketplaces.
 
+## Apagar los plugins en un repo
+
+Se instalan para toda la máquina. Para no usar uno en un repo, desde la carpeta de ese repo:
+
+```
+claude plugin disable <plugin>@shipshape --scope project
+```
+
+`--scope project` lo guarda en `.claude/settings.json` del repo (va en git y vale en todas las
+máquinas); `--scope local`, sólo en esta máquina (`.claude/settings.local.json`). Se vuelve a prender
+con `claude plugin enable <plugin>@shipshape --scope project`. También se puede desde `/plugin`.
+
+Todos de una (`--all` de Claude Code no sirve acá: apaga en toda la máquina):
+
+```
+claude plugin disable parallel-sessions@shipshape --scope project
+claude plugin disable backlog@shipshape --scope project
+claude plugin disable memory@shipshape --scope project
+claude plugin disable memory-sync@shipshape --scope project
+```
+
+`memory-sync` conviene dejarlo prendido aunque se apaguen los demás: sin él, una sesión en ese repo
+arranca sin bajar la memoria que se cambió desde otra máquina.
+
 ## Desarrollo
 
 - Cada plugin vive en `plugins/<nombre>/`, con su `README.md`.

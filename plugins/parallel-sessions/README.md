@@ -59,7 +59,6 @@ Desde la consola de una sesión (Bash), en la carpeta del repo:
 | `bitacora pasar <main\|paralela-N\|nueva> "<texto>"` | Pasa una tarea a otra sesión |
 | `bitacora estado` | Sesiones, archivos sin commitear de cada una, cambios sin dueño, puertos de desarrollo abiertos |
 | `bitacora mis-archivos` | Los archivos de esta sesión con cambios sin commitear |
-| `bitacora apagar` / `prender` | Apaga o prende la bitácora en ese repo |
 | `bitacora limpiar` | Borra los datos del día (lo usa `/cierre-dia`) |
 
 ## Cómo funciona por dentro

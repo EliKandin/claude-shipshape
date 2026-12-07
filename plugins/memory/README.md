@@ -49,11 +49,7 @@ cambió hoy.
 
 `auditoria revisar [--rapido] [--json]` · `auditoria marcar <archivo>... [--cubre "glob,glob"]` ·
 `auditoria registrar` · `auditoria preparar` (crea `CLAUDE.md` y `docs/` base sin pisar nada; el
-skill `preparar-proyecto` guía el resto) · `auditoria apagar` / `auditoria prender`.
-
-**Apagar** es para un proyecto que tiene su propio sistema de docs y no usa la plantilla: sin
-recordatorio y `revisar` no revisa. La marca vive en la memoria del proyecto (`auditoria.json`), así
-que vale en todas las máquinas.
+skill `preparar-proyecto` guía el resto).
 
 ## Decisiones (relevadas en cómo lo resuelve la gente)
 
