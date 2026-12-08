@@ -64,7 +64,7 @@ Si tenías `parallel-sessions`: `claude plugin uninstall parallel-sessions@ships
 - **Foco**: cada sesión declara en qué está trabajando (`bitacora foco "..."`). Las demás lo ven al
   abrirse (junto con las carpetas que toca cada una) y cuando cambia.
 - **Traspasos** (`bitacora pasar paralela-2 "..."`): una sesión le pasa una tarea a otra, o a la
-  próxima que se abra (`nueva`). La receptora recibe el aviso con la nota de origen y los archivos
+  próxima sesión en la que se escriba (`nueva`). La receptora recibe el aviso con la nota de origen y los archivos
   pendientes de la tarea pasan a ser suyos.
 
 ## El archivo del día
@@ -148,6 +148,10 @@ Desde la consola de una sesión (Bash), en la carpeta del repo:
   `ver`, `estado`, `archivar` o `limpiar`. Descartado: registrarla al abrir y borrarla al cerrar (si
   la terminal se corta, el aviso de fin no corre y el registro vacío queda igual) y "vacía = sin
   commits" (una sesión de pura charla o investigación sí cuenta).
+- **Un traspaso `nueva` lo recibe la próxima sesión en la que se escriba**, aunque la terminal ya
+  estuviera abierta (sin usar) antes del traspaso: una sesión empieza a existir con su primer mensaje,
+  y si el usuario se va a una terminal abierta, el traspaso le llega ahí. Descartado: sólo terminales
+  abiertas después del traspaso (habría que volver a guardar algo al abrir cada terminal).
 - **Lo mecánico lo anotan los hooks** (sesiones, archivos, commits); la sesión sólo escribe el qué y
   el porqué. Una bitácora escrita a mano por cada sesión queda incompleta.
 - **El detalle no depende de la memoria de Claude**: las notas se escriben en el momento ("En curso"

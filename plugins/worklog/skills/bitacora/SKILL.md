@@ -35,7 +35,7 @@ en un archivo por día en la memoria del proyecto: `resumenes/AAAA-MM-DD.md`.
 - **Traspaso**: si el usuario dice que una tarea la sigue otra sesión, la que venía con ella corre
   `bitacora pasar <main|paralela-N|nueva> "<qué sigue, en qué estado quedó y qué falta>"`. La receptora
   recibe el aviso con la nota de origen, y los archivos pendientes de la tarea pasan a ser suyos.
-  `nueva` = la próxima sesión que se abra.
+  `nueva` = la próxima sesión en la que el usuario escriba (aunque ya estuviera abierta).
 - **Deploy, siempre**: se bloquea si hay cambios sin commitear de otra sesión, aunque ya esté
   cerrada; con otras sesiones abiertas, con cualquier cambio sin commitear.
 - Pushear y deployar lo hace la main, salvo que el usuario diga otra cosa.

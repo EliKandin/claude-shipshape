@@ -147,6 +147,7 @@ export function recibirTraspasos(p, sesion) {
   const avisos = [];
   for (const t of todosLosTraspasos(p)) {
     if (t.receptor || t.de === sesion.id) continue;
+    // "nueva": una sesión registrada después del traspaso (se registra con su primer mensaje).
     const esParaMi = t.para === 'nueva' ? sesion.inicio > t.hora : t.para === sesion.etiqueta;
     if (!esParaMi) continue;
     try {
@@ -349,7 +350,7 @@ export function cmdFoco(texto) {
   console.log(`[${sesion.etiqueta}] Foco: "${texto}".`);
 }
 
-// Pasa una tarea de esta sesión a otra (main, paralela-N) o a la próxima sesión que se abra (nueva).
+// Pasa una tarea de esta sesión a otra (main, paralela-N) o a la próxima sesión en la que se escriba (nueva).
 // Los archivos de esta sesión con cambios sin commitear viajan con la tarea.
 export function cmdPasar(destino, texto) {
   const p = proyectoActual();
@@ -370,7 +371,7 @@ export function cmdPasar(destino, texto) {
   const abierta = destino !== 'nueva' && sesiones.some((s) => s.etiqueta === destino && estaViva(s));
   console.log(
     `[${sesion.etiqueta}] Traspaso anotado para ${destino}` +
-      (destino === 'nueva' ? ': lo recibe la próxima sesión que se abra.' : abierta ? ': lo recibe en su próxima acción.' : ` (todavía no hay una sesión ${destino} abierta: lo recibe cuando exista).`) +
+      (destino === 'nueva' ? ': lo recibe la próxima sesión en la que se escriba.' : abierta ? ': lo recibe en su próxima acción.' : ` (todavía no hay una sesión ${destino} abierta: lo recibe cuando exista).`) +
       (archivos.length ? `\nArchivos que pasan con la tarea: ${archivos.map((r) => relativa(p, r)).join(', ')}` : '') +
       `\nSi a tu nota le falta el estado de la tarea, agregalo con bitacora nota "<texto>".`,
   );

@@ -162,9 +162,9 @@ try {
   s = cli(B.pid, 'sid-b', 'mis-archivos');
   esperar('b.txt ya no es de B (dueño main)', /b\.txt\s+\(dueño: main\)/.test(s), s);
 
-  // 7d. Traspaso a la próxima sesión que se abra.
+  // 7d. Traspaso a la próxima sesión en la que se escriba.
   s = cli(B.pid, 'sid-b', 'pasar', 'nueva', 'revisar el texto del filtro');
-  esperar('B anota un traspaso para la próxima sesión', s.includes('la próxima sesión que se abra'), s);
+  esperar('B anota un traspaso para la próxima sesión', s.includes('la próxima sesión en la que se escriba'), s);
 
   // 7e. Vista completa.
   s = cli(A.pid, 'sid-a', 'ver');
@@ -520,6 +520,15 @@ try {
   // Un /clear (session_id nuevo, mismo proceso) sigue en el mismo registro, el más reciente.
   hook(W.pid, 'sid-w2', 'SessionStart', { source: 'clear' });
   esperar('/clear: sigue en el mismo registro', leerRegistro('sid-w').sids.includes('sid-w2') && leerRegistro('sid-otra').sids.length === 1, JSON.stringify(leerRegistro('sid-w')));
+
+  // Traspaso "nueva" con una terminal abierta antes y sin usar: lo recibe cuando se escribe en ella.
+  const V = dormir();
+  procesos.push(V);
+  hook(V.pid, 'sid-v', 'SessionStart', { source: 'startup' });
+  await new Promise((ok) => setTimeout(ok, 20));
+  cli(W.pid, 'sid-w', 'pasar', 'nueva', 'seguir con la terminal ya abierta');
+  r = hook(V.pid, 'sid-v', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('Traspaso "nueva": lo recibe una terminal abierta antes al escribir en ella', texto(r).includes('TRASPASO') && texto(r).includes('seguir con la terminal ya abierta'), texto(r));
 } catch (error) {
   fallas++;
   console.log('ERROR', error.stdout || '', error.stderr || '', error);
