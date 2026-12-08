@@ -57,39 +57,55 @@ function hook() {
     registro.descartarVacias(p);
   }
 
-  let sesion = buscarSesion(todasLasSesiones(p), sid, pid);
+  // Después de un /clear el session_id cambia y el proceso no: sólo ahí se busca también por proceso.
+  const porProceso = evento === 'SessionStart' && entrada.source === 'clear';
+  let sesion = buscarSesion(todasLasSesiones(p), sid, pid, porProceso);
   // Una sesión que recién se abre no se registra hasta el primer mensaje del usuario: recibe los
   // avisos de arranque con el rol que tendría, sin dejar nada escrito. Si se cierra sin escribir, no
   // ocupa el lugar de la main, no abre el modo coordinado ni deja su día sin cerrar.
   if (!sesion && evento === 'SessionStart') {
-    return alArrancar(p, sesionProvisoria(p, sid, pid), true, entrada, sesionesQueCuentan(p).filter((s) => estaViva(s)));
+    return alArrancar(p, sesionProvisoria(p, sid, pid), false, entrada, sesionesQueCuentan(p).filter((s) => estaViva(s)));
   }
 
   // Cualquier otro evento registra la sesión si hace falta (así funciona aunque SessionStart no haya
-  // corrido) y anota la actividad.
+  // corrido) y anota la actividad. Fuera del arranque, que haya un evento ya dice que el usuario
+  // escribió (las herramientas corren dentro de un turno).
+  const conMensaje = evento !== 'SessionStart';
   let nueva = false;
+  const alRegistrarse = [];
   if (!sesion || evento === 'SessionStart' || sesion.fin || sesion.pid !== pid) {
-    ({ sesion, nueva } = registrarSesion(p, sid, pid, p.arbol));
-    // Recién registrada fuera del arranque (su primer mensaje): lo que ya existe no es nuevo para ella.
-    // Si hay otras sesiones abiertas, el primer aviso le confirma su rol y le da las reglas.
-    if (nueva && evento !== 'SessionStart' && !fs.existsSync(archivoVistos(p, sesion.id))) coordinacion.marcarVistos(p, sesion);
+    ({ sesion, nueva } = registrarSesion(p, sid, pid, p.arbol, { porProceso, conMensaje }));
+    if (nueva && conMensaje && !fs.existsSync(archivoVistos(p, sesion.id))) {
+      // Primer mensaje de una sesión nueva: lo que ya existe no es nuevo para ella, y se le confirma el
+      // rol (el del arranque era provisorio). Con otras sesiones abiertas, el rol y las reglas llegan
+      // en los avisos de coordinación.
+      coordinacion.marcarVistos(p, sesion);
+      alRegistrarse.push(registro.rolConfirmado(sesion));
+    }
+  } else if (conMensaje && !sesion.primerMensaje) {
+    sesion = actualizarSesion(p, sesion.id, { primerMensaje: ahora() }) || sesion;
   }
-  if (evento === 'UserPromptSubmit' && !sesion.primerMensaje) sesion = actualizarSesion(p, sesion.id, { primerMensaje: ahora() }) || sesion;
   sesion = registro.registrarActividad(p, sesion, entrada);
 
   const sesiones = sesionesQueCuentan(p, sesion.id);
   const otrasVivas = sesiones.filter((s) => s.id !== sesion.id && estaViva(s));
   const coordinado = otrasVivas.length > 0;
   if (coordinado && !sesion.coordinada) sesion = actualizarSesion(p, sesion.id, { coordinada: true }) || sesion;
+  if (coordinado) alRegistrarse.length = 0;
 
   if (evento === 'SessionStart') return alArrancar(p, sesion, nueva, entrada, otrasVivas);
   if (evento === 'UserPromptSubmit') {
-    const avisos = coordinacion.avisosNuevos(p, sesion, sesiones, p.arbol);
+    const avisos = [...alRegistrarse, ...coordinacion.avisosNuevos(p, sesion, sesiones, p.arbol)];
     if (coordinado) avisos.push(...coordinacion.recordarFoco(p, sesion));
+    // El nombre de la sesión (para mandarle mensajes) se pone con el rol ya definitivo.
+    if (!sesion.titulo && !entrada.session_title) {
+      actualizarSesion(p, sesion.id, { titulo: sesion.nombre });
+      return responder(evento, { sessionTitle: sesion.nombre, ...(avisos.length ? { additionalContext: `[Bitácora de sesiones]\n${avisos.join('\n')}` } : {}) });
+    }
     return contexto(evento, avisos);
   }
   if (evento === 'PreToolUse') {
-    const avisos = coordinacion.avisosNuevos(p, sesion, sesiones, p.arbol);
+    const avisos = [...alRegistrarse, ...coordinacion.avisosNuevos(p, sesion, sesiones, p.arbol)];
     const revision = coordinacion.revisarHerramienta(p, sesion, sesiones, otrasVivas, entrada);
     if (revision.negar) return responder('PreToolUse', { permissionDecision: 'deny', permissionDecisionReason: revision.negar });
     avisos.push(...revision.avisos, ...registro.antesDeHerramienta(p, sesion, entrada, coordinacion));
@@ -98,7 +114,7 @@ function hook() {
   if (evento === 'PostToolUse') {
     const ruta = coordinacion.rutaDe(entrada);
     if (coordinacion.HERRAMIENTAS_DE_ARCHIVO.has(entrada.tool_name) && ruta) anotarArchivo(p, sesion, ruta, entrada.tool_name);
-    const avisos = coordinacion.avisosNuevos(p, sesion, sesiones, p.arbol);
+    const avisos = [...alRegistrarse, ...coordinacion.avisosNuevos(p, sesion, sesiones, p.arbol)];
     avisos.push(...registro.despuesDeHerramienta(p, sesion, entrada, coordinacion));
     return contexto(evento, avisos);
   }
@@ -112,18 +128,22 @@ function alArrancar(p, sesion, nueva, entrada, otrasVivas) {
   const textos = [];
   if (!otrasVivas.length) {
     registro.limpiarArchivadas(p);
-    textos.push(`Bitácora activa: sos la main y la única sesión abierta en este proyecto.`);
+    textos.push(`Bitácora activa: sos la main y la única sesión abierta en este proyecto.${sesion.provisoria ? ' (Se confirma con tu primer mensaje.)' : ''}`);
     if (!sesion.provisoria) coordinacion.marcarVistos(p, sesion);
   } else {
     const lista = otrasVivas.map((s) => coordinacion.describirConFoco(p, s)).join('\n  ');
-    textos.push(`Bitácora activa: sos ${coordinacion.describir(sesion)}. Otras sesiones abiertas en este proyecto (evitá sus zonas):\n  ${lista}`, coordinacion.reglasCoordinacion());
+    textos.push(`Bitácora activa: sos ${coordinacion.describir(sesion)}${sesion.provisoria ? ' (se confirma con tu primer mensaje)' : ''}. Otras sesiones abiertas en este proyecto (evitá sus zonas):\n  ${lista}`, coordinacion.reglasCoordinacion());
     if (!sesion.provisoria) coordinacion.marcarVistos(p, sesion, true);
   }
   textos.push(...registro.avisosAlArrancar(p, sesion));
   if (!sesion.provisoria) textos.push(...coordinacion.recibirTraspasos(p, sesion));
   const extra = { additionalContext: `[Bitácora de sesiones]\n${textos.join('\n')}` };
-  // El nombre sirve para que una paralela le pueda escribir a la main por SendMessage.
-  if (nueva && !entrada.session_title) extra.sessionTitle = sesion.nombre;
+  // El nombre sirve para que una paralela le pueda escribir a la main por SendMessage. Una sesión
+  // provisoria no lo recibe: su rol todavía puede cambiar.
+  if (nueva && !entrada.session_title) {
+    extra.sessionTitle = sesion.nombre;
+    actualizarSesion(p, sesion.id, { titulo: sesion.nombre });
+  }
   responder('SessionStart', extra);
 }
 

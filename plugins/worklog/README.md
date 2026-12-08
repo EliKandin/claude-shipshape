@@ -129,6 +129,9 @@ Desde la consola de una sesión (Bash), en la carpeta del repo:
   no cuenta: Claude Code lo puede disparar sin cerrar el proceso (por ejemplo, al cambiar de sesión
   desde el IDE), y no se dispara si se cierra la terminal. Cada proyecto tiene un `eventos.log` con
   aperturas, avisos de fin, registros, archivos y borrados, para diagnosticar.
+- Una sesión se reconoce por su `session_id`. Por número de proceso, sólo después de un `/clear`
+  (cambia el `session_id` y no el proceso): Windows reusa los números de proceso, y una terminal nueva
+  podría quedarse con el registro de una sesión vieja.
 - Un commit se reconoce porque el HEAD cambió entre antes y después del comando: un `git commit` que
   falla no se anota.
 - Si algo falla, el hook deja pasar la acción y anota el error en `~/.claude/bitacora/errores.log`
@@ -137,9 +140,9 @@ Desde la consola de una sesión (Bash), en la carpeta del repo:
 ## Decisiones de diseño
 
 - **Una sesión se registra con el primer mensaje del usuario**, no al abrirse: el arranque le da los
-  avisos con el rol que tendría, sin escribir nada, y el rol definitivo se asigna al registrarla (si
-  hay otras sesiones abiertas, el primer aviso se lo confirma). Así una terminal abierta por error y
-  cerrada sin escribir no deja un día "sin cerrar" que nadie puede archivar ni limpiar. Los registros
+  avisos con el rol que tendría, sin escribir nada, y el rol definitivo se asigna al registrarla (el
+  primer aviso se lo confirma). El nombre de sesión (`<repo>-main`) también se pone con el primer
+  mensaje, ya con el rol definitivo. Así una terminal abierta por error y cerrada sin escribir no deja un día "sin cerrar" que nadie puede archivar ni limpiar. Los registros
   vacíos que queden igual (de antes de este cambio, o una sesión que avisó su fin sin escribir) no
   cuentan para la coordinación ni para los días, y se borran al abrir una sesión o al correr `dias`,
   `ver`, `estado`, `archivar` o `limpiar`. Descartado: registrarla al abrir y borrarla al cerrar (si

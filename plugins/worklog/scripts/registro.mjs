@@ -96,8 +96,7 @@ function nombresDelDia(sesionesDelDia, mainsPrevias = 0) {
   return nombres;
 }
 
-// Las sesiones de cada día, de la más vieja a la más nueva. Las vacías no cuentan para nada: no se
-// muestran, no piden resumen, no dejan un día sin cerrar y no frenan su limpieza.
+// Las sesiones de cada día, de la más vieja a la más nueva, sin las vacías.
 function sesionesPorDia(p) {
   const dias = new Map();
   for (const s of todasLasSesiones(p)) {
@@ -224,6 +223,12 @@ export function reglasRegistro() {
     `- Al terminar el trabajo de la sesión: /cierre-sesion (escribe tu resumen). El día se cierra con /cierre-dia.`,
   ].join('\n');
 }
+
+// Aviso del rol con el que quedó registrada una sesión sola en el proyecto.
+export const rolConfirmado = (sesion) =>
+  sesion.rol === 'main'
+    ? 'Quedaste registrada en la bitácora: sos la main y la única sesión abierta en este proyecto.'
+    : `Quedaste registrada en la bitácora como ${sesion.etiqueta}.`;
 
 // Avisos del registro al arrancar una sesión (o al retomarla después de una compactación).
 export function avisosAlArrancar(p, sesion) {

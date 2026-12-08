@@ -160,15 +160,16 @@ export function todasLasSesiones(p) {
     .sort((a, b) => a.inicio.localeCompare(b.inicio));
 }
 
-// Un registro vacío: ningún mensaje del usuario y nada anotado (nota, archivos, commits, resumen).
-// Chequeo barato, sin leer el transcript, para lo que corre en cada evento: una sesión así no cuenta
-// como abierta (no ocupa el lugar de la main ni abre el modo coordinado). Los registros nuevos llevan
-// `primerMensaje`; esto cubre los de antes y los que quedaron a medias.
+// ¿El registro está vacío? Sin `primerMensaje`, sin nada anotado (nota, archivos, commits, resumen) y
+// sin eventos después del arranque (`ultima` se mueve con la actividad; en un registro que sólo vio el
+// arranque queda igual a `inicio`). Es un chequeo barato: no lee el transcript.
 export const registroVacio = (p, s) =>
-  !s.primerMensaje && !s.commits?.length && ![archivoNota(p, s.id), archivoArchivos(p, s.id), archivoResumen(p, s.id)].some((a) => fs.existsSync(a));
+  !s.primerMensaje &&
+  !s.commits?.length &&
+  !(Date.parse(s.ultima) - Date.parse(s.inicio) > 1000) &&
+  ![archivoNota(p, s.id), archivoArchivos(p, s.id), archivoResumen(p, s.id)].some((a) => fs.existsSync(a));
 
-// Las sesiones que cuentan para la coordinación y los roles: todas menos las de registro vacío.
-// `propia` (el id de la sesión que pregunta) se incluye siempre.
+// Todas las sesiones menos las de registro vacío. `propia` (un id) se incluye siempre.
 export const sesionesQueCuentan = (p, propia = null) => todasLasSesiones(p).filter((s) => s.id === propia || !registroVacio(p, s));
 
 // Viva = su proceso de Claude Code sigue existiendo. El aviso de fin (SessionEnd) NO cuenta: Claude
@@ -237,11 +238,15 @@ export function carpetasDe(p, s, maximo = 6) {
   return carpetas.slice(0, maximo);
 }
 
-// Busca el registro de la sesión actual: por session_id, o (tras un /clear) por el mismo proceso.
-export function buscarSesion(sesiones, sid, pid) {
+// Busca el registro de una sesión por su session_id. Con `porProceso` (después de un /clear, que
+// cambia el session_id sin cambiar el proceso) también por el número de proceso. Sólo en ese caso:
+// Windows reusa los números de proceso, y una terminal nueva podría tomar el registro de una sesión
+// vieja que ya terminó.
+export function buscarSesion(sesiones, sid, pid, porProceso = false) {
   return (
     sesiones.find((s) => s.sids.includes(sid)) ||
-    sesiones.find((s) => s.pid && s.pid === pid && procesoVivo(pid)) ||
+    // Si hay más de un registro con ese proceso, el más reciente (los anteriores son de procesos viejos).
+    (porProceso && [...sesiones].sort((a, b) => a.inicio.localeCompare(b.inicio)).findLast((s) => s.pid && s.pid === pid && procesoVivo(pid))) ||
     null
   );
 }
@@ -289,22 +294,24 @@ function rolPara(p, sesiones, previa, otrasVivas) {
   return { rol, numero, etiqueta, nombre: `${nombreProyecto}-${etiqueta}` };
 }
 
-// Una sesión recién abierta que todavía no se registró: se arma con el rol que tendría si se
-// registrara ahora, sin escribir nada. Sirve para darle los avisos de arranque; el rol definitivo se
-// asigna al registrarla (otra sesión puede registrarse antes y cambiarlo).
+// Una sesión sin registro, con el rol que tendría si se registrara ahora: no escribe nada. El rol
+// puede no ser el definitivo (otra sesión puede registrarse antes).
 export function sesionProvisoria(p, sid, pid) {
-  const sesiones = sesionesQueCuentan(p);
-  const otrasVivas = sesiones.filter((s) => estaViva(s));
-  return { id: sid, sids: [sid], inicio: ahora(), pid, provisoria: true, ...rolPara(p, sesiones, null, otrasVivas) };
+  const otrasVivas = sesionesQueCuentan(p).filter((s) => estaViva(s));
+  return { id: sid, sids: [sid], inicio: ahora(), pid, provisoria: true, ...rolPara(p, todasLasSesiones(p), null, otrasVivas) };
 }
 
 // Registra la sesión (o la retoma) y le asigna rol: la primera viva del proyecto es la "main"; las
-// que llegan mientras hay una main viva son "paralela N", con N creciente.
-export function registrarSesion(p, sid, pid, arbol) {
+// que llegan mientras hay una main viva son "paralela N", con N creciente. Las de registro vacío no
+// cuentan como vivas. Opciones: `porProceso` (buscar el registro también por proceso, ver
+// buscarSesion) y `conMensaje` (el usuario ya escribió: se anota `primerMensaje` dentro del candado,
+// así otra sesión que se registra justo después ya la ve como no vacía).
+export function registrarSesion(p, sid, pid, arbol, { porProceso = false, conMensaje = false } = {}) {
   return conCandado(p, () => {
     const sesiones = todasLasSesiones(p);
-    let sesion = buscarSesion(sesiones, sid, pid);
+    let sesion = buscarSesion(sesiones, sid, pid, porProceso);
     const otrasVivas = sesiones.filter((s) => s !== sesion && estaViva(s) && !registroVacio(p, s));
+    const mensaje = conMensaje && !sesion?.primerMensaje ? { primerMensaje: ahora() } : {};
 
     if (sesion && sesion.pid === pid) {
       // La misma sesión de siempre, en el mismo proceso (compactación, /clear, o un aviso de fin que
@@ -312,6 +319,7 @@ export function registrarSesion(p, sid, pid, arbol) {
       if (!sesion.sids.includes(sid)) sesion.sids.push(sid);
       if (sesion.fin) registrarEvento(p, `${sesion.etiqueta} sigue viva después de un aviso de fin (${sesion.fin.motivo})`);
       sesion.fin = null;
+      Object.assign(sesion, mensaje);
       escribirJson(archivoSesion(p, sesion.id), sesion);
       return { sesion, nueva: false };
     }
@@ -328,6 +336,7 @@ export function registrarSesion(p, sid, pid, arbol) {
       arbol,
       fin: null,
       ultima: ahora(),
+      ...mensaje,
     };
     if (!sesion.sids.includes(sid)) sesion.sids.push(sid);
     escribirJson(archivoSesion(p, sesion.id), sesion);

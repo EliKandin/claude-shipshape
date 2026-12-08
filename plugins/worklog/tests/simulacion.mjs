@@ -87,7 +87,7 @@ try {
   // 1. Sesión A sola.
   let r = hook(A.pid, 'sid-a', 'SessionStart', { source: 'startup' });
   esperar('A arranca como main sola', texto(r).includes('sos la main y la única'), texto(r));
-  esperar('A recibe nombre de sesión', /-main$/.test(r.hookSpecificOutput.sessionTitle), JSON.stringify(r));
+  esperar('A provisoria: sin nombre de sesión hasta su primer mensaje', !r.hookSpecificOutput.sessionTitle, JSON.stringify(r));
   editar(A.pid, 'sid-a', 'a.txt');
   esperar('Sola: git add -A permitido', decision(bash(A.pid, 'sid-a', 'git add -A')) === 'permitido', '');
 
@@ -95,6 +95,7 @@ try {
   r = hook(B.pid, 'sid-b', 'SessionStart', { source: 'startup' });
   esperar('B arranca como paralela-1 con reglas', texto(r).includes('paralela-1') && texto(r).includes('Reglas'), texto(r));
   r = hook(A.pid, 'sid-a', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('A recibe el nombre de sesión en su primer mensaje', /-main$/.test(r.hookSpecificOutput.sessionTitle), JSON.stringify(r));
   esperar('B sin mensajes todavía no existe: A no se entera', !texto(r).includes('Se abrió otra sesión'), texto(r));
   r = hook(B.pid, 'sid-b', 'UserPromptSubmit', { prompt: 'x' });
   esperar('B se registra con su primer mensaje: se le confirma el rol y se le pide el foco', texto(r).includes('sos paralela-1') && texto(r).includes('Reglas') && texto(r).includes('Todavía no declaraste tu foco'), texto(r));
@@ -459,6 +460,66 @@ try {
   hook(Y.pid, 'sid-y', 'UserPromptSubmit', { prompt: 'sólo una pregunta' });
   hook(Y.pid, 'sid-y', 'SessionEnd', { reason: 'prompt_input_exit' });
   esperar('Una sesión con un mensaje y nada más sí queda', quedaAlgo('sid-y'), '');
+
+  // 24. Rol provisorio y definitivo, nombre de sesión, registros viejos y procesos reusados.
+  Y.kill();
+  Z.kill();
+  await new Promise((ok) => setTimeout(ok, 300));
+  const leerRegistro = (id) => JSON.parse(fs.readFileSync(path.join(DATOS, 'sesiones', `${id}.json`), 'utf8'));
+  const titulo = (r) => r?.hookSpecificOutput?.sessionTitle || '';
+  const [P, Q] = [dormir(), dormir()];
+  procesos.push(P, Q);
+  hook(P.pid, 'sid-p', 'SessionStart', { source: 'startup' });
+  r = hook(Q.pid, 'sid-q', 'SessionStart', { source: 'startup' });
+  esperar('Dos provisorias a la vez: las dos serían main', texto(r).includes('sos la main') && texto(r).includes('Se confirma con tu primer mensaje'), texto(r));
+  r = hook(P.pid, 'sid-p', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('La primera que escribe queda main, con su nombre y el rol confirmado', titulo(r).endsWith('-main') && texto(r).includes('Quedaste registrada en la bitácora: sos la main') && Boolean(leerRegistro('sid-p').primerMensaje), JSON.stringify(r));
+  r = hook(Q.pid, 'sid-q', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('La segunda queda paralela, con su nombre y las reglas', /-paralela-\d+$/.test(titulo(r)) && texto(r).includes('sos paralela-') && texto(r).includes('Reglas'), JSON.stringify(r));
+  r = hook(Q.pid, 'sid-q', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('El nombre de sesión se pone una sola vez', !titulo(r), JSON.stringify(r));
+
+  // Provisoria como paralela; la main y la otra se cierran antes de que escriba: queda main y se le avisa.
+  const S = dormir();
+  procesos.push(S);
+  r = hook(S.pid, 'sid-s', 'SessionStart', { source: 'startup' });
+  esperar('Provisoria con una main abierta: sería paralela', texto(r).includes('sos paralela-') && texto(r).includes('se confirma con tu primer mensaje'), texto(r));
+  P.kill();
+  Q.kill();
+  await new Promise((ok) => setTimeout(ok, 300));
+  r = hook(S.pid, 'sid-s', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('Al escribir sola queda main y se le confirma', leerRegistro('sid-s').rol === 'main' && texto(r).includes('sos la main y la única') && titulo(r).endsWith('-main'), JSON.stringify(r));
+
+  // Registro viejo (sin primerMensaje) de una sesión de pura charla que sigue abierta: cuenta.
+  const L = dormir();
+  procesos.push(L);
+  S.kill();
+  await new Promise((ok) => setTimeout(ok, 300));
+  const hace = (min) => new Date(Date.now() - min * 60000).toISOString();
+  fs.writeFileSync(path.join(DATOS, 'sesiones', 'sid-charla.json'), JSON.stringify({
+    id: 'sid-charla', sids: ['sid-charla'], inicio: hace(10), ultima: hace(1), coordinada: false, cierre: null, transcripts: {}, commits: [], rol: 'main', numero: 0, etiqueta: 'main', nombre: 'x-main', pid: L.pid, arbol: REPO, fin: null,
+  }));
+  const T = dormir();
+  procesos.push(T);
+  r = hook(T.pid, 'sid-t', 'SessionStart', { source: 'startup' });
+  esperar('Registro viejo de pura charla y abierto: sigue siendo la main', texto(r).includes('sos paralela-'), texto(r));
+  T.kill();
+
+  // Proceso reusado: una terminal nueva con el número de proceso de un registro viejo no lo toma.
+  const W = dormir();
+  procesos.push(W);
+  L.kill();
+  await new Promise((ok) => setTimeout(ok, 300));
+  fs.writeFileSync(path.join(DATOS, 'sesiones', 'sid-otra.json'), JSON.stringify({
+    id: 'sid-otra', sids: ['sid-otra'], inicio: AYER_D.toISOString(), ultima: AYER_D.toISOString(), primerMensaje: AYER_D.toISOString(), coordinada: false, cierre: null, transcripts: {}, commits: [], rol: 'paralela', numero: 9, etiqueta: 'paralela-9', nombre: 'x-paralela-9', pid: W.pid, arbol: REPO, fin: null,
+  }));
+  r = hook(W.pid, 'sid-w', 'SessionStart', { source: 'startup' });
+  esperar('Proceso reusado: la terminal nueva arranca provisoria', texto(r).includes('Se confirma con tu primer mensaje') || texto(r).includes('se confirma con tu primer mensaje'), texto(r));
+  hook(W.pid, 'sid-w', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('Proceso reusado: queda con su propio registro', fs.existsSync(path.join(DATOS, 'sesiones', 'sid-w.json')) && leerRegistro('sid-otra').sids.length === 1, JSON.stringify(leerRegistro('sid-otra')));
+  // Un /clear (session_id nuevo, mismo proceso) sigue en el mismo registro, el más reciente.
+  hook(W.pid, 'sid-w2', 'SessionStart', { source: 'clear' });
+  esperar('/clear: sigue en el mismo registro', leerRegistro('sid-w').sids.includes('sid-w2') && leerRegistro('sid-otra').sids.length === 1, JSON.stringify(leerRegistro('sid-w')));
 } catch (error) {
   fallas++;
   console.log('ERROR', error.stdout || '', error.stderr || '', error);
