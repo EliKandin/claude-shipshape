@@ -1,7 +1,10 @@
-// Simulación de memory-sync con dos "máquinas" en carpetas temporales y un remoto local (repo bare).
-// Comprueba conectar, vincular, la vinculación automática, la unión del índice, los conflictos y
-// que las fallas se avisen. Uso: node tests/simulacion.mjs
-import { execFileSync } from 'node:child_process'
+// Simulación de memory-sync con varias "máquinas" en carpetas temporales y un remoto local (repo
+// bare). Comprueba conectar, vincular, la vinculación automática, la unión del índice, los
+// conflictos, que las fallas se avisen, el control de secretos (con gitleaks de verdad: tiene que
+// estar instalado) y la comprobación de que el repo no sea público (con un GitHub de mentira).
+// Uso: node tests/simulacion.mjs
+import { execFileSync, spawn } from 'node:child_process'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -68,6 +71,7 @@ function proyecto(m, carpeta) {
 const clave = (raiz) => path.resolve(raiz).replace(/[^A-Za-z0-9]/g, '-')
 
 let fallas = 0
+let servidor = null // el GitHub de mentira del paso 11
 function esperar(nombre, condicion, detalle) {
   console.log(`${condicion ? 'OK  ' : 'FALLA'} ${nombre}`)
   if (!condicion) {
@@ -149,10 +153,113 @@ try {
   const C = maquina('C')
   r = hook(C, pa, 'SessionStart')
   esperar('Máquina sin conectar: el hook no hace nada', r === '(nada)', r)
+
+  // 8. Un secreto en una memoria: no se commitea ni se sube, y el archivo queda como estaba.
+  // (El token se arma al correr, para que este archivo no tenga nada con forma de secreto.)
+  const token = () => 'ghp_' + crypto.randomBytes(18).toString('hex')
+  const repoA = A.env.CLAUDE_MEMORIA_DIR
+  // Si el remoto tiene un texto en algún archivo (se mira desde la semilla, recién actualizada).
+  const remotoTiene = (texto) => {
+    sh(SEMILLA, 'pull', '-q')
+    try {
+      return sh(SEMILLA, 'grep', '-F', '-c', texto, 'HEAD', '--', '.').length > 0
+    } catch {
+      return false // git grep sale con 1 cuando no encuentra nada
+    }
+  }
+  const secreto = token()
+  const conSecreto = path.join(repoA, 'proyectos', 'tejelet', 'acceso.md')
+  fs.writeFileSync(conSecreto, `El token de la API es ${secreto}\n`)
+  hook(A, pa, 'SessionEnd')
+  let estadoA = JSON.parse(fs.readFileSync(A.env.CLAUDE_MEMORIA_ESTADO, 'utf8'))
+  esperar('Secreto: la falla lo dice, con el archivo y sin mostrar el secreto', /gitleaks encontró 1 secreto/.test(estadoA.falla?.error) && estadoA.falla.error.includes('acceso.md') && !estadoA.falla.error.includes(secreto), JSON.stringify(estadoA.falla))
+  esperar('Secreto: no se commiteó y quedó fuera del índice', sh(repoA, 'status', '--porcelain') === '?? proyectos/tejelet/acceso.md', sh(repoA, 'status', '--porcelain'))
+  esperar('Secreto: no llegó al remoto', !remotoTiene(secreto.slice(0, 12)), '')
+  // "gitleaks:allow" escrito en la memoria no saltea el control.
+  fs.writeFileSync(conSecreto, `El token de la API es ${secreto} gitleaks:allow\n`)
+  hook(A, pa, 'SessionEnd')
+  estadoA = JSON.parse(fs.readFileSync(A.env.CLAUDE_MEMORIA_ESTADO, 'utf8'))
+  esperar('Secreto con "gitleaks:allow": igual se frena', /gitleaks encontró/.test(estadoA.falla?.error) && sh(repoA, 'status', '--porcelain').startsWith('??'), JSON.stringify(estadoA.falla))
+  // Al sacar el secreto, la próxima sincronización sube todo y borra la falla.
+  fs.writeFileSync(conSecreto, 'El token de la API está en el gestor de contraseñas.\n')
+  r = hook(A, pa, 'SessionStart')
+  esperar('Sin el secreto: sincroniza y no avisa', r === '(nada)' && remotoTiene('gestor de contrase'), r)
+
+  // 9. Un secreto en un commit hecho a mano (como al resolver un conflicto): el push se frena.
+  const secreto2 = token()
+  fs.writeFileSync(path.join(repoA, 'proyectos', 'tejelet', 'manual.md'), `clave ${secreto2}\n`)
+  sh(repoA, 'add', '-A')
+  sh(repoA, ...identidad, 'commit', '-q', '--no-verify', '-m', 'a mano')
+  s = memoria(A, pa, 'subir')
+  esperar('Commit a mano con secreto: no se sube', s.includes('commits sin subir') && s.includes('manual.md') && !remotoTiene(secreto2.slice(0, 12)), s)
+  sh(repoA, 'reset', '-q', '--hard', '@{u}')
+
+  // 10. Sin gitleaks: no se commitea ni se sube, y se avisa qué falta.
+  const sinGitleaks = { ...A, env: { ...A.env, CLAUDE_MEMORIA_GITLEAKS: path.join(BASE, 'no-existe', 'gitleaks') } }
+  fs.appendFileSync(indice(A), '- [Cuatro](cuatro.md) — sin gitleaks.\n')
+  r = hook(sinGitleaks, pa, 'SessionStart')
+  esperar('Sin gitleaks: avisa la falla y no commitea', r.includes('falta gitleaks') && sh(repoA, 'status', '--porcelain').includes('MEMORY.md'), r)
+  s = memoria(sinGitleaks, pa, 'estado')
+  esperar('Sin gitleaks: estado lo muestra', s.includes('FALTA gitleaks'), s)
+  r = hook(A, pa, 'SessionStart')
+  esperar('Con gitleaks de vuelta: sincroniza', r === '(nada)', r)
+
+  // 11. Repo de GitHub: antes de subir se comprueba que no sea público. Un GitHub de mentira (otro
+  // proceso) responde según un archivo; git manda la URL de GitHub al remoto local (insteadOf).
+  const modo = path.join(BASE, 'github-modo.txt')
+  const puerto = path.join(BASE, 'github-puerto.txt')
+  fs.writeFileSync(modo, 'privado')
+  servidor = spawn(process.execPath, ['-e', `
+    const fs = require('fs')
+    const s = require('http').createServer((req, res) => {
+      const m = fs.readFileSync(${JSON.stringify(modo)}, 'utf8').trim()
+      fs.appendFileSync(${JSON.stringify(modo)} + '.log', req.url + '\\n')
+      if (m === 'privado') { res.writeHead(404); return res.end('{}') }
+      if (m === 'publico') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"private":false}') }
+      res.writeHead(503); res.end()
+    })
+    s.listen(0, '127.0.0.1', () => fs.writeFileSync(${JSON.stringify(puerto)}, String(s.address().port)))
+  `], { stdio: 'ignore' })
+  const espera = new Int32Array(new SharedArrayBuffer(4))
+  for (let i = 0; i < 100 && !fs.existsSync(puerto); i++) Atomics.wait(espera, 0, 0, 50)
+  const D = maquina('D')
+  D.env = {
+    ...D.env,
+    CLAUDE_MEMORIA_API_GITHUB: `http://127.0.0.1:${fs.readFileSync(puerto, 'utf8')}`,
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: `url.${REMOTO.replace(/\\/g, '/')}.insteadOf`,
+    GIT_CONFIG_VALUE_0: 'https://github.com/prueba/memorias.git',
+  }
+  s = memoria(D, D.raiz, 'conectar', 'prueba/memorias')
+  esperar('GitHub: conectar dice que es privado', s.includes('Repo clonado') && s.includes('Visibilidad del repo: privado (github.com/prueba/memorias)'), s)
+  const pd = proyecto(D, 'tejelet')
+  hook(D, pd, 'SessionStart')
+  const indiceD = path.join(D.env.CLAUDE_MEMORIA_DIR, 'proyectos', 'tejelet', 'MEMORY.md')
+  fs.writeFileSync(modo, 'publico')
+  fs.appendFileSync(indiceD, '- [Cinco](cinco.md) — desde D, repo público.\n')
+  r = hook(D, pd, 'SessionEnd')
+  let estadoD = JSON.parse(fs.readFileSync(D.env.CLAUDE_MEMORIA_ESTADO, 'utf8'))
+  esperar('GitHub público: no se sube y la falla lo dice', estadoD.falla?.error.includes('es PÚBLICO') && !remotoTiene('repo público'), JSON.stringify(estadoD.falla))
+  esperar('GitHub público: preguntó por el repo correcto', fs.readFileSync(modo + '.log', 'utf8').includes('/repos/prueba/memorias'), fs.readFileSync(modo + '.log', 'utf8'))
+  s = memoria(D, pd, 'estado')
+  esperar('GitHub público: estado lo muestra', s.includes('Visibilidad del repo: PÚBLICO'), s)
+  fs.writeFileSync(modo, 'caido')
+  r = hook(D, pd, 'SessionStart')
+  esperar('GitHub sin respuesta: no se sube y avisa', r.includes('no se pudo comprobar') && !remotoTiene('repo público'), r)
+  fs.writeFileSync(modo, 'privado')
+  r = hook(D, pd, 'SessionStart')
+  estadoD = JSON.parse(fs.readFileSync(D.env.CLAUDE_MEMORIA_ESTADO, 'utf8'))
+  esperar('GitHub privado: sube y guarda la comprobación', r === '(nada)' && remotoTiene('repo público') && estadoD.privado?.repo === 'prueba/memorias', r)
+  // Con la comprobación vigente (24 h) no se vuelve a preguntar en cada subida.
+  const consultas = fs.readFileSync(modo + '.log', 'utf8').split('\n').length
+  fs.appendFileSync(indiceD, '- [Seis](seis.md) — desde D.\n')
+  hook(D, pd, 'SessionEnd')
+  esperar('GitHub: la comprobación vigente no vuelve a preguntar', fs.readFileSync(modo + '.log', 'utf8').split('\n').length === consultas && remotoTiene('desde D.'), '')
 } catch (error) {
   fallas++
   console.log('ERROR', error)
 } finally {
+  servidor?.kill()
   fs.rmSync(BASE, { recursive: true, force: true })
   console.log(fallas ? `\n${fallas} FALLA(S)` : '\nTodo OK')
   process.exitCode = fallas ? 1 : 0

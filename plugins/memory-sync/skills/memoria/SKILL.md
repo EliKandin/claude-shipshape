@@ -22,8 +22,9 @@ description: "Memoria de Claude sincronizada entre máquinas (plugin memory-sync
 
 ## Comandos (Bash)
 
-- `memoria estado`: repo, commits sin bajar o sin subir, cambios sin commitear, la última falla, si el
-  CLAUDE.md global importa el del repo y qué memoria usa el proyecto actual.
+- `memoria estado`: repo, commits sin bajar o sin subir, cambios sin commitear, la última falla, si
+  gitleaks está, si el repo es privado, si el CLAUDE.md global importa el del repo y qué memoria usa
+  el proyecto actual.
 - `memoria subir` (o `sincronizar`): bajar + subir ahora. `/cierre-dia` lo corre.
 - `memoria bajar`: sólo traer lo de las otras máquinas.
 - `memoria vincular <nombre>`: desde la carpeta de un proyecto, pasa su memoria local al repo (o la
@@ -34,8 +35,11 @@ description: "Memoria de Claude sincronizada entre máquinas (plugin memory-sync
 
 ## Reglas
 
-- **Nunca secretos en la memoria** (contraseñas, tokens, claves). El repo tiene gitleaks en el
-  pre-commit y frena el commit si encuentra uno.
+- **Nunca secretos en la memoria** (contraseñas, tokens, claves). El plugin corre gitleaks antes de
+  cada commit y de cada push, y comprueba que el repo no sea público: si algo no pasa, no se
+  commitea ni se sube nada y queda como falla.
+- **Nunca** escribir `gitleaks:allow` en una memoria ni agregar una huella al `.gitleaksignore` por
+  cuenta propia para destrabar una sincronización: un falso positivo lo decide el usuario mirándolo.
 - No poner rutas absolutas propias de esta máquina en las memorias cuando se pueda evitar: en otra
   máquina pueden no existir.
 - El índice `MEMORY.md` se une solo entre máquinas (`merge=union`): si dos máquinas agregaron líneas,
@@ -53,4 +57,13 @@ description: "Memoria de Claude sincronizada entre máquinas (plugin memory-sync
    - `git -C ~/claude-memoria add -A` y `git -C ~/claude-memoria rebase --continue`;
    - `memoria subir`.
    Si no es obvio qué versión es la buena, preguntarle al usuario.
-4. gitleaks frenó el commit: sacar el secreto de la memoria y `memoria subir`.
+4. **gitleaks encontró un secreto** (la falla dice el archivo y la regla, sin mostrar el secreto):
+   - en lo que se iba a commitear: sacarlo del archivo (que quedó sin commitear) y `memoria subir`;
+   - en commits sin subir (hechos a mano): sacarlo del archivo y de esos commits, que todavía no
+     están en GitHub (por ejemplo `git -C ~/claude-memoria reset --soft @{u}`, corregir y
+     `memoria subir`, que vuelve a commitear);
+   - si parece un falso positivo, mostrárselo al usuario y que él decida (ver Reglas).
+5. **Falta gitleaks**: instalarlo (`winget install --id Gitleaks.Gitleaks -e`) y `memoria subir`.
+6. **El repo de memorias es PÚBLICO** (o no se pudo comprobar): no se sube nada. Avisarle al usuario
+   sin vueltas; que lo haga privado en GitHub (Settings → General → Danger Zone → Change visibility) y
+   después `memoria subir`. Si GitHub no respondió, se reintenta solo en la próxima sesión.

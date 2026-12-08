@@ -13,7 +13,7 @@ https://github.com/EliKandin/claude-shipshape/blob/main/MAQUINA-NUEVA.md"*.
 |---|---|
 | [`worklog`](plugins/worklog/README.md) | Bitácora de sesiones: el registro del trabajo de cada día en un repo (notas con hora, commits, "en curso" y un resumen por día guardado en la memoria del proyecto), con una sesión o con varias a la vez en la misma carpeta sin pisarse (foco, traspasos, avisos de archivos compartidos, bloqueo de comandos de git que arrastran trabajo ajeno). Cierres de sesión y de día. |
 | [`backlog`](plugins/backlog/README.md) | Pendientes en GitHub Issues: etiquetas estándar, resumen priorizado con el avance de cada módulo y reglas para anotar y cerrar lo que surge. |
-| [`memory-sync`](plugins/memory-sync/README.md) | Memoria sincronizada entre máquinas: el `CLAUDE.md` global y la memoria de cada proyecto en un repo privado de git, con pull al abrir sesión, push al cerrar, vinculación automática de cada proyecto y fallas siempre visibles. |
+| [`memory-sync`](plugins/memory-sync/README.md) | Memoria sincronizada entre máquinas: el `CLAUDE.md` global y la memoria de cada proyecto en un repo privado de git, con pull al abrir sesión, push al cerrar, vinculación automática de cada proyecto, control de secretos (gitleaks) y de que el repo no sea público antes de subir, y fallas siempre visibles. |
 | [`memory`](plugins/memory/README.md) | Plantilla de conocimiento de cada proyecto (`CLAUDE.md` + `docs/` en el repo, la memoria sólo para el estado) y su auditoría: un script para lo mecánico y Claude para lo que necesita criterio; corrige solo lo que quedó viejo, informa antes lo que llama la atención y pide decisión en lo demás. |
 
 Cada plugin se instala por separado.

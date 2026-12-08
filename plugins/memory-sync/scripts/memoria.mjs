@@ -14,11 +14,16 @@
 //
 // Regla de diseño: una falla de sincronización nunca se esconde. Se anota y la próxima sesión
 // arranca avisándola, hasta que una sincronización completa (bajar y subir) salga bien.
+//
+// Nada sale de la máquina sin control: antes de cada commit y de cada push corre gitleaks sobre lo
+// que se va a guardar o subir, y antes de subir comprueba que el repo de memorias no sea público. Si
+// algo de eso no se puede hacer (falta gitleaks, no hay respuesta de GitHub), no se commitea ni se
+// sube: queda como falla, igual que cualquier otra.
 
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 
 // ---------------------------------------------------------------------------------------------
 // Rutas
@@ -30,6 +35,11 @@ const ESTADO = process.env.CLAUDE_MEMORIA_ESTADO || path.join(os.homedir(), '.cl
 const CLAUDE_MD = process.env.CLAUDE_MEMORIA_CLAUDE_MD || path.join(os.homedir(), '.claude', 'CLAUDE.md')
 const PROYECTOS_CLAUDE = process.env.CLAUDE_MEMORIA_PROYECTOS || path.join(os.homedir(), '.claude', 'projects')
 const IMPORT_GLOBAL = '@~/claude-memoria/global/CLAUDE.md'
+// El ejecutable de gitleaks y la API de GitHub. Las variables existen sólo para las pruebas.
+const GITLEAKS = process.env.CLAUDE_MEMORIA_GITLEAKS || 'gitleaks'
+const API_GITHUB = process.env.CLAUDE_MEMORIA_API_GITHUB || 'https://api.github.com'
+// Cuánto vale una comprobación de que el repo es privado antes de volver a preguntarle a GitHub.
+const VIGENCIA_PRIVADO_MS = 24 * 60 * 60 * 1000
 
 // Cómo se escribe la carpeta de un proyecto en `autoMemoryDirectory`: con ~/ para que cada máquina
 // la resuelva contra su propio usuario (una ruta relativa Claude Code la ignora sin avisar).
@@ -142,12 +152,113 @@ function configurarMemoria(raiz, nombre) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Controles antes de que algo salga de la máquina
+
+// Busca secretos con gitleaks en lo que está en el índice (sin rango: antes de commitear) o en un
+// rango de commits "base..tope" (antes de subir). Si encuentra algo, o si no pudo revisar, tira un
+// error: nunca deja pasar sin una revisión que haya terminado bien.
+//   - Exit code 7 (el que se le pide) = encontró secretos; 0 = limpio; cualquier otro = falló.
+//   - gitleaks sale con 0 aunque el git que corre por debajo falle (por ejemplo, un rango que no
+//     existe). Por eso, con el log en nivel "error", cualquier cosa que escriba en stderr cuenta
+//     como revisión fallida.
+//   - --ignore-gitleaks-allow: un comentario "gitleaks:allow" dentro de una memoria no saltea el
+//     control (las memorias las escribe Claude). Un falso positivo se marca a propósito, con su
+//     huella, en el .gitleaksignore del repo de memorias.
+//   - --redact: el informe no muestra el secreto, así el error se puede anotar y avisar tranquilo.
+function controlarSecretos(rango) {
+  const args = ['git', ...(rango ? [`--log-opts=${rango}`] : ['--pre-commit', '--staged'])]
+  args.push('--no-banner', '--redact', '--ignore-gitleaks-allow', '--log-level', 'error', '--exit-code', '7', '--report-format', 'json', '--report-path', '-', REPO)
+  const r = spawnSync(GITLEAKS, args, { encoding: 'utf8', windowsHide: true, timeout: 60000 })
+  if (r.error?.code === 'ENOENT') {
+    throw new Error('falta gitleaks, que revisa que no se suban secretos: no se commitea ni se sube nada hasta instalarlo (winget install --id Gitleaks.Gitleaks -e)')
+  }
+  const stderr = String(r.stderr || '').replace(/\x1b\[[0-9;]*m/g, '').trim()
+  if (r.status === 0 && !stderr) return
+  if (r.status !== 7) {
+    const detalle = r.error ? r.error.message : stderr.split('\n').slice(-2).join(' ') || `salió con ${r.status}`
+    throw new Error(`gitleaks no pudo revisar (${detalle}): no se commitea ni se sube nada`)
+  }
+  let hallazgos = []
+  try {
+    hallazgos = JSON.parse(r.stdout)
+  } catch {}
+  const donde = [...new Set(hallazgos.map((h) => `${h.File} (${h.RuleID})`))].join(', ') || 'ver con gitleaks'
+  throw new Error(
+    `gitleaks encontró ${hallazgos.length || 'posibles'} secreto(s) en ${rango ? 'commits sin subir' : 'lo que se iba a commitear'}: ${donde}. ` +
+      `No se ${rango ? 'subió' : 'commiteó'} nada. Hay que sacar el secreto del archivo` +
+      (rango ? ' y de esos commits locales (todavía no están en GitHub)' : '') +
+      '; si parece un falso positivo, lo decide el usuario mirándolo (README de memory-sync)',
+  )
+}
+
+// El repo de GitHub ("usuario/repo") al que apunta el remoto del repo de memorias, o null si no es
+// de GitHub. Se lee la URL tal como está configurada (pushurl si hay una aparte, si no url).
+function repoDeGithub() {
+  let url = ''
+  for (const clave of ['remote.origin.pushurl', 'remote.origin.url']) {
+    try {
+      url = git(['config', '--get', clave])
+    } catch {}
+    if (url) break
+  }
+  const m = normalizarRemoto(url).match(/^github\.com\/([^/]+\/[^/]+)$/)
+  return m ? m[1] : null
+}
+
+// Pregunta a GitHub, sin credenciales, si el repo se puede ver: un repo privado responde 404 a
+// quien no está logueado, uno público responde 200. Es justo la pregunta que importa ("¿lo ve
+// cualquiera?") y no depende de que la CLI de GitHub esté instalada ni logueada.
+// Devuelve 'privado', 'publico' o tira un error si no se pudo saber.
+async function visibilidadEnGithub(repo) {
+  let respuesta
+  try {
+    respuesta = await fetch(`${API_GITHUB}/repos/${repo.split('/').map(encodeURIComponent).join('/')}`, {
+      headers: { accept: 'application/vnd.github+json', 'user-agent': 'memory-sync' },
+      signal: AbortSignal.timeout(10000),
+    })
+  } catch (error) {
+    throw new Error(`no se pudo comprobar en GitHub que el repo de memorias sea privado (${error.cause?.code || error.name}): no se sube nada`)
+  }
+  if (respuesta.status === 404) return 'privado'
+  if (respuesta.status === 200) {
+    const datos = await respuesta.json().catch(() => ({}))
+    return datos.private === true ? 'privado' : 'publico'
+  }
+  throw new Error(`no se pudo comprobar en GitHub que el repo de memorias sea privado (respondió ${respuesta.status}): no se sube nada`)
+}
+
+// Antes de subir: el repo de memorias no puede ser público. Una comprobación que dio "privado"
+// vale 24 horas (se guarda en el estado de esta máquina); un repo que no es de GitHub no se puede
+// comprobar y se deja pasar (lo muestra `memoria estado`).
+async function exigirPrivado() {
+  const repo = repoDeGithub()
+  if (!repo) return
+  const estado = leerEstado()
+  const previa = estado.privado
+  if (previa?.repo === repo && Date.now() - Date.parse(previa.cuando) < VIGENCIA_PRIVADO_MS) return
+  const visibilidad = await visibilidadEnGithub(repo)
+  if (visibilidad === 'publico') {
+    guardarEstado({ ...leerEstado(), privado: null })
+    throw new Error(`el repo de memorias (github.com/${repo}) es PÚBLICO: no se sube nada hasta que se lo haga privado en GitHub`)
+  }
+  guardarEstado({ ...leerEstado(), privado: { repo, cuando: ahora() } })
+}
+
+// ---------------------------------------------------------------------------------------------
 // Sincronización
 
-// Commitea lo que haya cambiado en el repo de memorias. Devuelve true si hubo commit.
+// Commitea lo que haya cambiado en el repo de memorias, si gitleaks no encuentra secretos en eso.
+// Si encuentra (o no pudo revisar), saca todo del índice sin tocar los archivos y tira el error:
+// el cambio queda sin commitear, a la vista, para corregirlo. Devuelve true si hubo commit.
 function commitearCambios(motivo) {
   if (!git(['status', '--porcelain'])) return false
   git(['add', '-A'])
+  try {
+    controlarSecretos()
+  } catch (error) {
+    git(['reset', '-q'])
+    throw error
+  }
   git(['commit', '-q', '-m', `memoria: ${motivo} (${maquina()})`], REPO, { timeout: 60000 })
   return true
 }
@@ -168,34 +279,55 @@ function bajar() {
   }
 }
 
+// Sube los commits que faltan subir, con los dos controles justo antes del push: que el repo no sea
+// público y que ninguno de esos commits tenga secretos (también los que se hayan hecho a mano, por
+// ejemplo al resolver un conflicto). El rango va con los hashes exactos, no con "@{u}": si algo no
+// existe, git falla acá y no adentro de gitleaks. Y se sube exactamente el commit revisado (no "lo
+// que haya en la rama"), por si otro proceso commitea entre la revisión y el push.
+// Devuelve false si no había nada que subir.
+async function empujar() {
+  const rama = git(['symbolic-ref', '--short', 'HEAD'])
+  const remoto = git(['config', '--get', `branch.${rama}.remote`])
+  const destino = git(['config', '--get', `branch.${rama}.merge`])
+  const base = git(['rev-parse', '@{u}'])
+  const tope = git(['rev-parse', 'HEAD'])
+  if (!git(['rev-list', `${base}..${tope}`])) return false
+  await exigirPrivado()
+  controlarSecretos(`${base}..${tope}`)
+  // Con el destino completo (refs/heads/...), git también actualiza la referencia local del remoto.
+  git(['push', '-q', remoto, `${tope}:${destino}`], REPO, { timeout: 30000 })
+  return true
+}
+
 // Sube lo de esta máquina. Si el remoto avanzó mientras tanto, baja primero y reintenta una vez.
-function subir() {
+async function subir() {
   commitearCambios('cambios de la sesión')
-  if (!git(['log', '--oneline', '@{u}..HEAD'])) return
   try {
-    git(['push', '-q'], REPO, { timeout: 30000 })
-  } catch {
+    await empujar()
+  } catch (error) {
+    // Sólo se reintenta si falló el push en sí; un control que no pasó se informa tal cual.
+    if (!error.message.startsWith('git push')) throw error
     bajar()
-    git(['push', '-q'], REPO, { timeout: 30000 })
+    await empujar()
   }
 }
 
 // Corre una operación y deja anotada la falla (o la borra si salió bien) para avisarla después.
-function conRegistro(que, operacion) {
-  const estado = leerEstado()
+async function conRegistro(que, operacion) {
   try {
-    operacion()
+    await operacion()
+    const estado = leerEstado()
     if (estado.falla) guardarEstado({ ...estado, falla: null })
     return null
   } catch (error) {
     const falla = { que, cuando: ahora(), error: error.message }
-    guardarEstado({ ...estado, falla })
+    guardarEstado({ ...leerEstado(), falla })
     return falla
   }
 }
 
 // Una sincronización completa (bajar y subir): es lo único que prueba que anda bien.
-const sincronizar = () => conRegistro('sincronizar', () => (bajar(), subir()))
+const sincronizar = () => conRegistro('sincronizar', async () => (bajar(), await subir()))
 
 // ---------------------------------------------------------------------------------------------
 // Hook
@@ -205,20 +337,20 @@ function responder(evento, avisos) {
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: evento, additionalContext: `[Memoria sincronizada]\n${avisos.join('\n')}` } }))
 }
 
-function hook() {
+async function hook() {
   const entrada = JSON.parse(fs.readFileSync(0, 'utf8') || '{}')
   const evento = entrada.hook_event_name
   if (!hayRepo()) return // El plugin está instalado pero la memoria no se conectó en esta máquina.
 
   if (evento === 'SessionEnd') {
-    conRegistro('subir', subir)
+    await conRegistro('subir', subir)
     return
   }
   if (evento !== 'SessionStart') return
 
   const avisos = []
   // Al abrir: una vuelta completa. Si falla, se avisa ahora (no se espera a la próxima).
-  const falla = sincronizar()
+  const falla = await sincronizar()
   if (falla) {
     avisos.push(`La sincronización de la memoria FALLÓ (${falla.error}). Avisale al usuario en una línea; \`memoria estado\` muestra el detalle. La memoria local sigue funcionando.`)
   }
@@ -258,7 +390,33 @@ function exigirRepo() {
   process.exit(1)
 }
 
-function cmdEstado() {
+// Los dos controles que se hacen antes de subir, en una línea cada uno: si gitleaks está y si el
+// repo de memorias es privado (preguntando a GitHub en el momento, sin usar lo guardado).
+async function informarControles() {
+  const version = spawnSync(GITLEAKS, ['version'], { encoding: 'utf8', windowsHide: true, timeout: 10000 })
+  console.log(
+    version.status === 0
+      ? `Control de secretos: gitleaks ${version.stdout.trim()} (revisa cada commit y cada push).`
+      : 'Control de secretos: FALTA gitleaks. No se commitea ni se sube nada hasta instalarlo (winget install --id Gitleaks.Gitleaks -e).',
+  )
+  const repo = repoDeGithub()
+  if (!repo) {
+    console.log('Visibilidad del repo: no se puede comprobar (el remoto no es de GitHub). Que sea privado depende de vos.')
+    return
+  }
+  try {
+    const visibilidad = await visibilidadEnGithub(repo)
+    console.log(
+      visibilidad === 'privado'
+        ? `Visibilidad del repo: privado (github.com/${repo}).`
+        : `Visibilidad del repo: PÚBLICO (github.com/${repo}). No se sube nada hasta que se lo haga privado en GitHub.`,
+    )
+  } catch (error) {
+    console.log(`Visibilidad del repo: ${error.message.replace(/: no se sube nada$/, '')}.`)
+  }
+}
+
+async function cmdEstado() {
   exigirRepo()
   const estado = leerEstado()
   let remoto = ''
@@ -276,6 +434,7 @@ function cmdEstado() {
   const pendientes = git(['status', '--porcelain'])
   console.log(pendientes ? `Cambios sin commitear:\n${pendientes}` : 'Sin cambios sin commitear.')
   console.log(estado.falla ? `ÚLTIMA FALLA (${estado.falla.que}, ${estado.falla.cuando}): ${estado.falla.error}` : 'Sin fallas pendientes.')
+  await informarControles()
   const global = fs.existsSync(CLAUDE_MD) && fs.readFileSync(CLAUDE_MD, 'utf8').includes(IMPORT_GLOBAL)
   console.log(`CLAUDE.md global: ${global ? 'importa el del repo' : `NO importa el del repo (falta la línea ${IMPORT_GLOBAL})`}`)
   const raiz = raizDelProyecto(process.cwd())
@@ -287,15 +446,15 @@ function cmdEstado() {
   }
 }
 
-function cmdSincronizar(que) {
+async function cmdSincronizar(que) {
   exigirRepo()
-  const falla = que === 'bajar' ? conRegistro('bajar', bajar) : sincronizar()
+  const falla = que === 'bajar' ? await conRegistro('bajar', bajar) : await sincronizar()
   console.log(falla ? `Falló: ${falla.error}` : que === 'bajar' ? 'Memoria al día.' : 'Memoria sincronizada (bajada y subida).')
   if (falla) process.exit(1)
 }
 
 // Pasa la memoria de este proyecto al repo (o la vincula si ya existe ahí) y registra su remoto.
-function cmdVincular(nombre) {
+async function cmdVincular(nombre) {
   exigirRepo()
   if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(nombre || '')) {
     console.log('Uso: memoria vincular <nombre>   (minúsculas, números y guiones; por ejemplo: tejelet)')
@@ -326,7 +485,7 @@ function cmdVincular(nombre) {
   escribirJson(archivoProyectos(), { ...proyectos, [nombre]: { ...proyectos[nombre], remotos: [...remotos] } })
   configurarMemoria(raiz, nombre)
   commitearCambios(`vincular ${nombre}`)
-  const falla = sincronizar()
+  const falla = await sincronizar()
   console.log(
     existia
       ? `Proyecto vinculado con la memoria existente "${nombre}".`
@@ -337,9 +496,10 @@ function cmdVincular(nombre) {
   if (falla) console.log(`Ojo: la sincronización falló (${falla.error}).`)
 }
 
-// Conecta esta máquina a un repo de memorias existente: lo clona, activa su hook de secretos y
-// hace que el CLAUDE.md global importe el del repo.
-function cmdConectar(repo) {
+// Conecta esta máquina a un repo de memorias existente: lo clona, activa su hook de secretos (si el
+// repo trae uno: cubre también los commits hechos a mano), hace que el CLAUDE.md global importe el
+// del repo y muestra si los controles de antes de subir van a pasar.
+async function cmdConectar(repo) {
   if (!repo) {
     console.log('Uso: memoria conectar <usuario/repo>   (por ejemplo: EliKandin/claude-memoria)')
     process.exit(1)
@@ -364,6 +524,7 @@ function cmdConectar(repo) {
     fs.writeFileSync(CLAUDE_MD, `# Las instrucciones globales viven en el repo de memorias (plugin memory-sync).\n${IMPORT_GLOBAL}\n`)
     console.log('El CLAUDE.md global ahora importa el del repo.')
   }
+  await informarControles()
   console.log('Listo. Cada proyecto se vincula solo al abrir una sesión en él (si su repo figura en proyectos.json).')
 }
 
@@ -371,12 +532,12 @@ function cmdConectar(repo) {
 
 const [, , comando, ...resto] = process.argv
 try {
-  if (comando === 'hook') hook()
-  else if (comando === 'estado') cmdEstado()
-  else if (comando === 'subir' || comando === 'sincronizar') cmdSincronizar('subir')
-  else if (comando === 'bajar') cmdSincronizar('bajar')
-  else if (comando === 'vincular') cmdVincular(resto[0])
-  else if (comando === 'conectar') cmdConectar(resto[0])
+  if (comando === 'hook') await hook()
+  else if (comando === 'estado') await cmdEstado()
+  else if (comando === 'subir' || comando === 'sincronizar') await cmdSincronizar('subir')
+  else if (comando === 'bajar') await cmdSincronizar('bajar')
+  else if (comando === 'vincular') await cmdVincular(resto[0])
+  else if (comando === 'conectar') await cmdConectar(resto[0])
   else console.log('Uso: memoria estado | subir | bajar | vincular <nombre> | conectar <usuario/repo>')
 } catch (error) {
   if (comando === 'hook') {

@@ -56,6 +56,9 @@ Las versiones que exige cada proyecto (por ejemplo, otra versión de Node, pnpm 
    del plugin está en `~/.claude/plugins/` (buscar `memory-sync/scripts/memoria.mjs`).
 3. Si avisó que respaldó un `CLAUDE.md` global anterior, mostrárselo al usuario para ver si hay algo
    que sumar al del repo.
+4. `conectar` termina mostrando los controles de antes de subir. Si dice que **falta gitleaks** o que
+   el repo es **PÚBLICO**, resolverlo con el usuario antes de seguir: hasta entonces la memoria de
+   esta máquina no se commitea ni se sube.
 
 ## 5. Cerrar
 
