@@ -42,6 +42,9 @@ Si tenías `parallel-sessions`: `claude plugin uninstall parallel-sessions@ships
 - **Nada se pierde si te olvidás de un cierre**: los datos se borran recién cuando su día quedó
   archivado y terminó. Al abrir una sesión se avisa de los días sin cerrar, y el resumen de una sesión
   que no hizo su cierre se arma desde su transcript (la conversación completa que guarda Claude Code).
+- **Una sesión sin mensajes no existe**: si se abre una terminal y se cierra sin escribir nada, no
+  queda rastro. No ocupa el lugar de la main, no abre la coordinación, no pide resumen ni deja su día
+  sin cerrar. Una sesión de pura charla o investigación (sin commits) sí cuenta.
 - **Un día se puede cerrar más de una vez** (por ejemplo, se cerró a la tarde y se siguió
   trabajando): el segundo `/cierre-dia` rearma el archivo del día con todas sus sesiones, las del
   primer cierre incluidas.
@@ -133,6 +136,15 @@ Desde la consola de una sesión (Bash), en la carpeta del repo:
 
 ## Decisiones de diseño
 
+- **Una sesión se registra con el primer mensaje del usuario**, no al abrirse: el arranque le da los
+  avisos con el rol que tendría, sin escribir nada, y el rol definitivo se asigna al registrarla (si
+  hay otras sesiones abiertas, el primer aviso se lo confirma). Así una terminal abierta por error y
+  cerrada sin escribir no deja un día "sin cerrar" que nadie puede archivar ni limpiar. Los registros
+  vacíos que queden igual (de antes de este cambio, o una sesión que avisó su fin sin escribir) no
+  cuentan para la coordinación ni para los días, y se borran al abrir una sesión o al correr `dias`,
+  `ver`, `estado`, `archivar` o `limpiar`. Descartado: registrarla al abrir y borrarla al cerrar (si
+  la terminal se corta, el aviso de fin no corre y el registro vacío queda igual) y "vacía = sin
+  commits" (una sesión de pura charla o investigación sí cuenta).
 - **Lo mecánico lo anotan los hooks** (sesiones, archivos, commits); la sesión sólo escribe el qué y
   el porqué. Una bitácora escrita a mano por cada sesión queda incompleta.
 - **El detalle no depende de la memoria de Claude**: las notas se escriben en el momento ("En curso"

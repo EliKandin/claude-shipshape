@@ -14,7 +14,7 @@ import {
   ahora, horaCorta, fechaLocal, fechaValida, claveRuta, conBarras, leerJson, escribirJson, git, modificado,
   todasLasSesiones, estaViva, diaDe, idCorto, actualizarSesion, archivosDe, archivoArchivos, archivoNota, archivoSesion,
   archivoResumen, anotarEnNota, leerNota, borrarSesion, cambiosSinCommitear, esCommit, comandoCli,
-  proyectoActual, sesionActual, sesionPorRef, registrarEvento, relativa,
+  proyectoActual, sesionActual, sesionPorRef, registrarEvento, relativa, registroVacio,
 } from './nucleo.mjs';
 
 // ---------------------------------------------------------------------------------------------
@@ -96,9 +96,12 @@ function nombresDelDia(sesionesDelDia, mainsPrevias = 0) {
   return nombres;
 }
 
+// Las sesiones de cada día, de la más vieja a la más nueva. Las vacías no cuentan para nada: no se
+// muestran, no piden resumen, no dejan un día sin cerrar y no frenan su limpieza.
 function sesionesPorDia(p) {
   const dias = new Map();
   for (const s of todasLasSesiones(p)) {
+    if (!tuvoActividad(p, s)) continue;
     const dia = diaDe(s);
     if (!dias.has(dia)) dias.set(dia, []);
     dias.get(dia).push(s);
@@ -106,9 +109,22 @@ function sesionesPorDia(p) {
   return new Map([...dias].sort(([a], [b]) => a.localeCompare(b)));
 }
 
-// ¿Pasó algo en la sesión? Una sesión que se abrió y se cerró sin un solo mensaje no necesita resumen.
-function tuvoActividad(p, s) {
-  return Boolean(leerNota(p, s.id) || archivosDe(p, s.id).length || s.commits?.length || resumenDe(p, s.id) || turnosDe(p, s).length);
+// ¿La sesión existió? Alcanza con un mensaje del usuario (una sesión de pura charla cuenta). Los
+// registros anteriores a `primerMensaje` se juzgan por lo que dejaron: nota, archivos, commits, resumen
+// o algún mensaje en su transcript.
+export function tuvoActividad(p, s) {
+  return !registroVacio(p, s) || turnosDe(p, s).length > 0;
+}
+
+// Borra las sesiones vacías que ya terminaron (o avisaron su fin): se abrieron y se cerraron sin un
+// solo mensaje, así que no hay nada que guardar. Con el aviso de fin alcanza aunque el proceso figure
+// vivo: Windows reusa los números de proceso, y si la sesión sigue y escribe, se vuelve a registrar.
+export function descartarVacias(p) {
+  for (const s of todasLasSesiones(p)) {
+    if (s.primerMensaje || (!s.fin && estaViva(s)) || tuvoActividad(p, s)) continue;
+    registrarEvento(p, `descartada: ${s.etiqueta} (sesión ${s.id}), sin ningún mensaje del usuario`);
+    borrarSesion(p, s.id);
+  }
 }
 
 // Los días anteriores a hoy que tienen sesiones sin archivar (para avisar al abrir una sesión).
@@ -371,10 +387,9 @@ export function cmdDias() {
     const nombres = nombresDelDia(sesiones);
     for (const s of sesiones) {
       const resumen = resumenDe(p, s.id);
-      const actividad = tuvoActividad(p, s);
       console.log(
         `   ${nombres.get(s.id)} (${idCorto(s)})${s.id === actual?.id ? ' (esta sesión)' : ''} · ${horaCorta(s.inicio)}–${estaViva(s) ? '…' : horaCorta(ultimaActividad(p, s))} · ${estadoDe(s)} · ` +
-          (!actividad ? 'sin actividad' : resumen ? `con resumen${resumen.desdeTranscript ? ' (desde el transcript)' : ''}${resumenViejo(p, s) ? ' viejo (siguió trabajando después)' : ''}` : 'sin resumen') +
+          (resumen ?`con resumen${resumen.desdeTranscript ? ' (desde el transcript)' : ''}${resumenViejo(p, s) ? ' viejo (siguió trabajando después)' : ''}` : 'sin resumen') +
           (s.archivada ? (novedadesTrasArchivo(p, s) ? ' · con novedades después del cierre' : ' · archivada') : ''),
       );
     }
@@ -466,7 +481,9 @@ function delCierreAnterior(texto, sesiones) {
     const sigue = sesiones.some((s) =>
       id ? idCorto(s) === id : horaCorta(s.inicio) === inicio && nombre.startsWith(s.rol === 'main' ? 'main' : s.etiqueta),
     );
-    if (!sigue) conservadas.push({ nombre, texto: bloque.trim(), conActividad: !bloque.split('\n')[0].includes('se abrió sin actividad') });
+    // Las sesiones vacías que anotaban los archivos viejos ("se abrió sin actividad") no se conservan.
+    const vacia = bloque.split('\n')[0].includes('se abrió sin actividad');
+    if (!sigue && !vacia) conservadas.push({ nombre, texto: bloque.trim() });
   }
   const commits = new Map();
   for (const linea of seccion('Commits del día').split('\n')) {
@@ -494,9 +511,8 @@ export function cmdArchivar(fecha) {
   const rehecho = fs.existsSync(destino);
   const anterior = rehecho ? delCierreAnterior(fs.readFileSync(destino, 'utf8'), sesiones) : { conservadas: [], commits: new Map() };
   const nombres = nombresDelDia(sesiones, anterior.conservadas.filter((b) => b.nombre.startsWith('main')).length);
-  const conActividad = sesiones.filter((s) => tuvoActividad(p, s));
-  const sinResumen = conActividad.filter((s) => !resumenDe(p, s.id));
-  const viejos = conActividad.filter((s) => resumenViejo(p, s));
+  const sinResumen = sesiones.filter((s) => !resumenDe(p, s.id));
+  const viejos = sesiones.filter((s) => resumenViejo(p, s));
   if (sinResumen.length || viejos.length) {
     const lista = (ss) => ss.map((s) => `${nombres.get(s.id)} (${idCorto(s)})`).join(', ');
     if (sinResumen.length) console.log(`Faltan resúmenes de: ${lista(sinResumen)}.`);
@@ -517,7 +533,7 @@ export function cmdArchivar(fecha) {
     `fecha: ${dia}`,
     `proyecto: ${proyecto}`,
     `cerrado: ${fechaLocal()} ${horaCorta(ahora())} por ${quien}`,
-    `sesiones: ${conActividad.length + anterior.conservadas.filter((b) => b.conActividad).length}`,
+    `sesiones: ${sesiones.length + anterior.conservadas.length}`,
     '---',
     '',
     `# ${dia} · ${proyecto}`,
@@ -532,10 +548,6 @@ export function cmdArchivar(fecha) {
   for (const bloque of anterior.conservadas) md.push(bloque.texto, '');
   for (const s of sesiones) {
     const nombre = `${nombres.get(s.id)} (${idCorto(s)})`;
-    if (!conActividad.includes(s)) {
-      md.push(`### ${nombre} · ${horaCorta(s.inicio)} · se abrió sin actividad`, '');
-      continue;
-    }
     const estado = s.id === actual?.id || (s.cerroElDia && !estaViva(s)) ? 'cerró el día' : estadoDe(s);
     const fin = estaViva(s) && s.id !== actual?.id ? '…' : horaCorta(s.id === actual?.id ? ahora() : ultimaActividad(p, s));
     const resumen = resumenDe(p, s.id);
@@ -607,7 +619,6 @@ export const infoDeSesion = (p, s, nombres) => ({
   estado: estadoDe(s),
   resumen: resumenDe(p, s.id),
   resumenViejo: resumenViejo(p, s),
-  actividad: tuvoActividad(p, s),
   fin: estaViva(s) ? null : ultimaActividad(p, s),
 });
 export { sesionesPorDia, nombresDelDia };

@@ -133,6 +133,9 @@ export const relativa = (p, ruta) => conBarras(path.relative(p.arbol, ruta));
 // el proceso, y un --resume reabre el mismo session_id en otro proceso: en los dos casos se sigue
 // usando el mismo registro (campo `sids`).
 //
+// Una sesión existe para la bitácora recién desde el primer mensaje del usuario: abrir una terminal y
+// cerrarla sin escribir nada no deja rastro (campo `primerMensaje`).
+//
 // Una sesión pertenece al día (local) en que arrancó, aunque pase la medianoche. Sus datos se borran
 // recién después de quedar archivados en el resumen de ese día.
 
@@ -156,6 +159,17 @@ export function todasLasSesiones(p) {
     .filter(Boolean)
     .sort((a, b) => a.inicio.localeCompare(b.inicio));
 }
+
+// Un registro vacío: ningún mensaje del usuario y nada anotado (nota, archivos, commits, resumen).
+// Chequeo barato, sin leer el transcript, para lo que corre en cada evento: una sesión así no cuenta
+// como abierta (no ocupa el lugar de la main ni abre el modo coordinado). Los registros nuevos llevan
+// `primerMensaje`; esto cubre los de antes y los que quedaron a medias.
+export const registroVacio = (p, s) =>
+  !s.primerMensaje && !s.commits?.length && ![archivoNota(p, s.id), archivoArchivos(p, s.id), archivoResumen(p, s.id)].some((a) => fs.existsSync(a));
+
+// Las sesiones que cuentan para la coordinación y los roles: todas menos las de registro vacío.
+// `propia` (el id de la sesión que pregunta) se incluye siempre.
+export const sesionesQueCuentan = (p, propia = null) => todasLasSesiones(p).filter((s) => s.id === propia || !registroVacio(p, s));
 
 // Viva = su proceso de Claude Code sigue existiendo. El aviso de fin (SessionEnd) NO cuenta: Claude
 // Code lo puede disparar sin que el proceso se cierre (por ejemplo, al cambiar de sesión desde el
@@ -264,14 +278,33 @@ function conCandado(p, funcion) {
   }
 }
 
+// El rol que le toca a una sesión: "main" si no hay otra main viva; si no, "paralela N", con N
+// creciente. Una sesión retomada (--resume) conserva su número si era paralela y vuelve como paralela.
+function rolPara(p, sesiones, previa, otrasVivas) {
+  const rol = otrasVivas.some((s) => s.rol === 'main') ? 'paralela' : 'main';
+  const numeroSiguiente = Math.max(0, ...sesiones.map((s) => s.numero || 0)) + 1;
+  const numero = rol === 'main' ? 0 : previa?.rol === 'paralela' ? previa.numero : numeroSiguiente;
+  const etiqueta = rol === 'main' ? 'main' : `paralela-${numero}`;
+  const nombreProyecto = path.basename(p.proyecto).toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  return { rol, numero, etiqueta, nombre: `${nombreProyecto}-${etiqueta}` };
+}
+
+// Una sesión recién abierta que todavía no se registró: se arma con el rol que tendría si se
+// registrara ahora, sin escribir nada. Sirve para darle los avisos de arranque; el rol definitivo se
+// asigna al registrarla (otra sesión puede registrarse antes y cambiarlo).
+export function sesionProvisoria(p, sid, pid) {
+  const sesiones = sesionesQueCuentan(p);
+  const otrasVivas = sesiones.filter((s) => estaViva(s));
+  return { id: sid, sids: [sid], inicio: ahora(), pid, provisoria: true, ...rolPara(p, sesiones, null, otrasVivas) };
+}
+
 // Registra la sesión (o la retoma) y le asigna rol: la primera viva del proyecto es la "main"; las
 // que llegan mientras hay una main viva son "paralela N", con N creciente.
 export function registrarSesion(p, sid, pid, arbol) {
   return conCandado(p, () => {
     const sesiones = todasLasSesiones(p);
     let sesion = buscarSesion(sesiones, sid, pid);
-    const otrasVivas = sesiones.filter((s) => s !== sesion && estaViva(s));
-    const hayMain = otrasVivas.some((s) => s.rol === 'main');
+    const otrasVivas = sesiones.filter((s) => s !== sesion && estaViva(s) && !registroVacio(p, s));
 
     if (sesion && sesion.pid === pid) {
       // La misma sesión de siempre, en el mismo proceso (compactación, /clear, o un aviso de fin que
@@ -283,19 +316,14 @@ export function registrarSesion(p, sid, pid, arbol) {
       return { sesion, nueva: false };
     }
 
-    const numeroSiguiente = Math.max(0, ...sesiones.map((s) => s.numero || 0)) + 1;
-    const rol = hayMain ? 'paralela' : 'main';
-    // Una sesión retomada (--resume) conserva su número si era paralela y vuelve como paralela.
-    const numero = rol === 'main' ? 0 : sesion?.rol === 'paralela' ? sesion.numero : numeroSiguiente;
-    const etiqueta = rol === 'main' ? 'main' : `paralela-${numero}`;
-    const nombreProyecto = path.basename(p.proyecto).toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const { rol, numero, etiqueta, nombre } = rolPara(p, sesiones, sesion, otrasVivas);
 
     sesion = {
       ...(sesion || { id: sid, sids: [sid], inicio: ahora(), coordinada: false, cierre: null, transcripts: {}, commits: [] }),
       rol,
       numero,
       etiqueta,
-      nombre: `${nombreProyecto}-${etiqueta}`,
+      nombre,
       pid,
       arbol,
       fin: null,

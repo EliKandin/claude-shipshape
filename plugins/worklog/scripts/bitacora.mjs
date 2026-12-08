@@ -19,9 +19,9 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import {
   ERRORES, ahora, horaCorta, fechaLocal, fechaValida, claveRuta, todasLasSesiones, estaViva, diaDe, idCorto,
-  archivosDe, carpetasDe, anotarArchivo, registrarSesion, buscarSesion, actualizarSesion, registrarEvento,
-  cambiosSinCommitear, leerNota, relativa, responder, contexto, proyectoDe, proyectoActual, sesionActual,
-  anotarError,
+  archivosDe, carpetasDe, anotarArchivo, registrarSesion, sesionProvisoria, sesionesQueCuentan, buscarSesion, actualizarSesion,
+  registrarEvento, borrarSesion, archivoVistos, cambiosSinCommitear, leerNota, relativa, responder, contexto,
+  proyectoDe, proyectoActual, sesionActual, anotarError,
 } from './nucleo.mjs';
 import * as coordinacion from './coordinacion.mjs';
 import * as registro from './registro.mjs';
@@ -37,27 +37,47 @@ function hook() {
   const p = proyectoDe(entrada.cwd || process.cwd());
   if (!p || !sid) return;
 
-  // Fin de sesión: sólo marcarla (hay 1,5 s de margen). Un /clear no termina la sesión.
+  // Fin de sesión: sólo marcarla (hay 1,5 s de margen). Un /clear no termina la sesión. Si quedó
+  // registrada sin ningún mensaje del usuario, se borra: para la bitácora no existió.
   if (evento === 'SessionEnd') {
     if (entrada.reason === 'clear') return;
     const sesion = buscarSesion(todasLasSesiones(p), sid, pid);
     registrarEvento(p, `aviso de fin: ${sesion?.etiqueta || 'sesión sin registro'} (sesión ${sid}, proceso ${pid}, motivo ${entrada.reason})`);
-    if (sesion) actualizarSesion(p, sesion.id, { fin: { motivo: entrada.reason, hora: ahora() } });
+    if (!sesion) return;
+    if (!registro.tuvoActividad(p, sesion)) {
+      registrarEvento(p, `descartada: ${sesion.etiqueta} (sesión ${sesion.id}), sin ningún mensaje del usuario`);
+      return borrarSesion(p, sesion.id);
+    }
+    actualizarSesion(p, sesion.id, { fin: { motivo: entrada.reason, hora: ahora() } });
     return;
   }
 
-  if (evento === 'SessionStart') registrarEvento(p, `apertura (${entrada.source || '?'}): sesión ${sid}, proceso ${pid}`);
+  if (evento === 'SessionStart') {
+    registrarEvento(p, `apertura (${entrada.source || '?'}): sesión ${sid}, proceso ${pid}`);
+    registro.descartarVacias(p);
+  }
+
+  let sesion = buscarSesion(todasLasSesiones(p), sid, pid);
+  // Una sesión que recién se abre no se registra hasta el primer mensaje del usuario: recibe los
+  // avisos de arranque con el rol que tendría, sin dejar nada escrito. Si se cierra sin escribir, no
+  // ocupa el lugar de la main, no abre el modo coordinado ni deja su día sin cerrar.
+  if (!sesion && evento === 'SessionStart') {
+    return alArrancar(p, sesionProvisoria(p, sid, pid), true, entrada, sesionesQueCuentan(p).filter((s) => estaViva(s)));
+  }
 
   // Cualquier otro evento registra la sesión si hace falta (así funciona aunque SessionStart no haya
   // corrido) y anota la actividad.
-  let sesion = buscarSesion(todasLasSesiones(p), sid, pid);
   let nueva = false;
   if (!sesion || evento === 'SessionStart' || sesion.fin || sesion.pid !== pid) {
     ({ sesion, nueva } = registrarSesion(p, sid, pid, p.arbol));
+    // Recién registrada fuera del arranque (su primer mensaje): lo que ya existe no es nuevo para ella.
+    // Si hay otras sesiones abiertas, el primer aviso le confirma su rol y le da las reglas.
+    if (nueva && evento !== 'SessionStart' && !fs.existsSync(archivoVistos(p, sesion.id))) coordinacion.marcarVistos(p, sesion);
   }
+  if (evento === 'UserPromptSubmit' && !sesion.primerMensaje) sesion = actualizarSesion(p, sesion.id, { primerMensaje: ahora() }) || sesion;
   sesion = registro.registrarActividad(p, sesion, entrada);
 
-  const sesiones = todasLasSesiones(p);
+  const sesiones = sesionesQueCuentan(p, sesion.id);
   const otrasVivas = sesiones.filter((s) => s.id !== sesion.id && estaViva(s));
   const coordinado = otrasVivas.length > 0;
   if (coordinado && !sesion.coordinada) sesion = actualizarSesion(p, sesion.id, { coordinada: true }) || sesion;
@@ -86,19 +106,21 @@ function hook() {
 
 // Al arrancar (o al retomar después de una compactación o un /clear): quién es la sesión, las reglas
 // de las notas y, si hay otras sesiones abiertas, las de la coordinación.
+// Una sesión provisoria (todavía sin registrar) no deja nada escrito: lo que ya vio y los traspasos
+// que le tocan se resuelven cuando se registra, con su primer mensaje.
 function alArrancar(p, sesion, nueva, entrada, otrasVivas) {
   const textos = [];
   if (!otrasVivas.length) {
     registro.limpiarArchivadas(p);
     textos.push(`Bitácora activa: sos la main y la única sesión abierta en este proyecto.`);
-    coordinacion.marcarVistos(p, sesion);
+    if (!sesion.provisoria) coordinacion.marcarVistos(p, sesion);
   } else {
     const lista = otrasVivas.map((s) => coordinacion.describirConFoco(p, s)).join('\n  ');
     textos.push(`Bitácora activa: sos ${coordinacion.describir(sesion)}. Otras sesiones abiertas en este proyecto (evitá sus zonas):\n  ${lista}`, coordinacion.reglasCoordinacion());
-    coordinacion.marcarVistos(p, sesion, true);
+    if (!sesion.provisoria) coordinacion.marcarVistos(p, sesion, true);
   }
   textos.push(...registro.avisosAlArrancar(p, sesion));
-  textos.push(...coordinacion.recibirTraspasos(p, sesion));
+  if (!sesion.provisoria) textos.push(...coordinacion.recibirTraspasos(p, sesion));
   const extra = { additionalContext: `[Bitácora de sesiones]\n${textos.join('\n')}` };
   // El nombre sirve para que una paralela le pueda escribir a la main por SendMessage.
   if (nueva && !entrada.session_title) extra.sessionTitle = sesion.nombre;
@@ -132,7 +154,7 @@ function cmdVer(fecha) {
       if (carpetas.length) lineas.push(`- Carpetas que tocó: ${carpetas.join(', ')}`);
       const pendientes = coordinacion.pendientesDe(p, s, todas, cambios);
       if (pendientes.length) lineas.push(`- Sin commitear: ${pendientes.map((a) => relativa(p, a.ruta) + (a.duenio !== s.etiqueta ? ` (dueño ${a.duenio})` : '')).join(', ')}`);
-      lineas.push(`- Resumen: ${info.resumen ? `sí${info.resumen.desdeTranscript ? ' (desde el transcript)' : ''}${info.resumenViejo ? ', pero viejo: siguió trabajando después de escribirlo' : ''}` : info.actividad ? 'todavía no' : 'no hace falta (sin actividad)'}`);
+      lineas.push(`- Resumen: ${info.resumen ? `sí${info.resumen.desdeTranscript ? ' (desde el transcript)' : ''}${info.resumenViejo ? ', pero viejo: siguió trabajando después de escribirlo' : ''}` : 'todavía no'}`);
       lineas.push('', leerNota(p, s.id) || '_(nota vacía)_', '');
     }
   }
@@ -164,7 +186,7 @@ function puertosAbiertos() {
 function cmdEstado() {
   const p = proyectoActual();
   const actual = sesionActual(p);
-  const sesiones = todasLasSesiones(p);
+  const sesiones = todasLasSesiones(p).filter((s) => registro.tuvoActividad(p, s));
   const cambios = cambiosSinCommitear(p.arbol);
   console.log(`Bitácora de ${p.proyecto}\n`);
   if (!sesiones.length) console.log('Sin sesiones registradas.');
@@ -216,8 +238,13 @@ const USO = [
   '  estado | mis-archivos | cierre-hecho | foco "<texto>" | pasar <main|paralela-N|nueva> "<texto>"',
 ].join('\n');
 
+// Los comandos que muestran o cierran días borran antes las sesiones vacías ya terminadas (por
+// ejemplo, una terminal que se cortó sin que corriera el aviso de fin).
+const LIMPIAN_VACIAS = new Set(['dias', 'ver', 'estado', 'archivar', 'limpiar']);
+
 const [, , comando, ...resto] = process.argv;
 try {
+  if (LIMPIAN_VACIAS.has(comando)) registro.descartarVacias(proyectoActual());
   if (comando === 'hook') hook();
   else if (comando === 'nota') registro.cmdNota(resto);
   else if (comando === 'resumen') registro.cmdResumen(resto);

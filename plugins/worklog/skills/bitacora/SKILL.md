@@ -46,6 +46,8 @@ en un archivo por día en la memoria del proyecto: `resumenes/AAAA-MM-DD.md`.
   día ya esté cerrado: un segundo `/cierre-dia` rearma el archivo con todas). Si una sesión se cierra sin `/cierre-sesion`, o el
   día no se cierra, todo sigue en la bitácora: al abrir otra sesión se avisa de los días sin cerrar, y
   el `/cierre-dia` de ese día arma el resumen de esas sesiones desde su transcript.
+- Una sesión se registra con el primer mensaje del usuario: una que se abrió y se cerró sin ningún
+  mensaje no existe para la bitácora (no se le pide resumen ni deja su día sin cerrar).
 - Una sesión pertenece al día en que arrancó. Si un día hubo dos mains (se cerró una y se abrió
   otra), en el archivo del día aparecen como `main 1` y `main 2`.
 - El archivo del día va a la carpeta de memoria del proyecto (la de `autoMemoryDirectory`, o la

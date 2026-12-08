@@ -95,6 +95,10 @@ try {
   r = hook(B.pid, 'sid-b', 'SessionStart', { source: 'startup' });
   esperar('B arranca como paralela-1 con reglas', texto(r).includes('paralela-1') && texto(r).includes('Reglas'), texto(r));
   r = hook(A.pid, 'sid-a', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('B sin mensajes todavía no existe: A no se entera', !texto(r).includes('Se abrió otra sesión'), texto(r));
+  r = hook(B.pid, 'sid-b', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('B se registra con su primer mensaje: se le confirma el rol y se le pide el foco', texto(r).includes('sos paralela-1') && texto(r).includes('Reglas') && texto(r).includes('Todavía no declaraste tu foco'), texto(r));
+  r = hook(A.pid, 'sid-a', 'UserPromptSubmit', { prompt: 'x' });
   esperar('A se entera de B y recibe las reglas', texto(r).includes('Se abrió otra sesión') && texto(r).includes('Reglas'), texto(r));
   r = hook(A.pid, 'sid-a', 'UserPromptSubmit', { prompt: 'x' });
   esperar('A no recibe el aviso dos veces', texto(r) === '(nada)', texto(r));
@@ -138,7 +142,7 @@ try {
 
   // 7b. Foco.
   r = hook(B.pid, 'sid-b', 'UserPromptSubmit', { prompt: 'x' });
-  esperar('B sin foco: se le recuerda declararlo', texto(r).includes('Todavía no declaraste tu foco'), texto(r));
+  esperar('B sin foco: el recordatorio no se repite antes de media hora', !texto(r).includes('Todavía no declaraste tu foco'), texto(r));
   s = cli(B.pid, 'sid-b', 'foco', 'filtros del panel de envíos');
   esperar('B declara su foco', s.includes('Foco: "filtros del panel de envíos"'), s);
   r = hook(A.pid, 'sid-a', 'UserPromptSubmit', { prompt: 'x' });
@@ -177,8 +181,10 @@ try {
   const C = dormir();
   r = hook(C.pid, 'sid-c', 'SessionStart', { source: 'startup' });
   esperar('C arranca como paralela-2', texto(r).includes('paralela-2'), texto(r));
-  esperar('C recibe el traspaso para la próxima sesión', texto(r).includes('TRASPASO') && texto(r).includes('revisar el texto del filtro'), texto(r));
   esperar('C ve a la main con su foco', texto(r).includes('main (nombre para mensajes'), texto(r));
+  esperar('C sin mensajes no recibe traspasos todavía', !texto(r).includes('TRASPASO'), texto(r));
+  r = hook(C.pid, 'sid-c', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('C recibe el traspaso para la próxima sesión con su primer mensaje', texto(r).includes('TRASPASO') && texto(r).includes('revisar el texto del filtro'), texto(r));
   editar(C.pid, 'sid-c', 'c.txt');
   hook(C.pid, 'sid-c', 'SessionEnd', { reason: 'prompt_input_exit' });
   C.kill();
@@ -196,6 +202,7 @@ try {
   hook(A.pid, 'sid-a', 'SessionEnd', { reason: 'other' });
   r = hook(D.pid, 'sid-d', 'SessionStart', { source: 'startup' });
   esperar('Aviso de fin con el proceso vivo: la main sigue siendo main y la nueva es paralela', texto(r).includes('sos paralela-3'), texto(r));
+  hook(D.pid, 'sid-d', 'UserPromptSubmit', { prompt: 'x' });
   r = hook(A.pid, 'sid-a', 'UserPromptSubmit', { prompt: 'x' });
   esperar('La main sigue con su registro y se entera de la nueva', texto(r).includes('Se abrió otra sesión') && texto(r).includes('paralela-3'), texto(r));
 
@@ -210,6 +217,7 @@ try {
   const E = dormir();
   r = hook(E.pid, 'sid-e', 'SessionStart', { source: 'startup' });
   esperar('La sesión que se abre después pasa a ser la main', texto(r).includes('sos main'), texto(r));
+  hook(E.pid, 'sid-e', 'UserPromptSubmit', { prompt: 'x' });
   D.kill();
   E.kill();
 
@@ -282,7 +290,7 @@ try {
   s = cli(F.pid, 'sid-f', 'dias');
   esperar('dias: ayer y hoy sin cerrar', s.includes(`${AYER} · 1 sesión · sin cerrar`) && s.includes(`${HOY} (hoy) ·`), s);
   esperar('dias: las dos mains de hoy se numeran', s.includes('main 1 (sid-a)') && s.includes('main 2 (sid-f)'), s);
-  esperar('dias: una sesión sin actividad no necesita resumen', /paralela-3 \(sid-d\).*sin actividad/.test(s), s);
+  esperar('dias: una sesión de pura charla cuenta y pide resumen', /paralela-3 \(sid-d\).*sin resumen/.test(s), s);
 
   // 16. Archivar hoy, con autoMemoryDirectory configurado en el proyecto.
   fs.mkdirSync(path.join(REPO, '.claude'), { recursive: true });
@@ -290,10 +298,11 @@ try {
   s = cli(F.pid, 'sid-f', 'limpiar', HOY);
   esperar('limpiar se niega si el día no está archivado', s.includes(`Primero: bitacora archivar ${HOY}`), s);
   s = cliCon(F.pid, 'sid-f', '## Resumen del día\nx', 'archivar');
-  esperar('archivar se niega si faltan resúmenes', s.includes('Faltan resúmenes de') && s.includes('main 1 (sid-a)') && s.includes('paralela-1') && !s.includes('paralela-3'), s);
+  esperar('archivar se niega si faltan resúmenes', s.includes('Faltan resúmenes de') && s.includes('main 1 (sid-a)') && s.includes('paralela-1') && s.includes('paralela-3'), s);
   cliCon(F.pid, 'sid-f', 'Trabajó en a.txt y b.txt.', 'resumen', '--de', 'sid-a', '--desde-transcript');
   cliCon(F.pid, 'sid-f', '### paralela-1 · filtros\n\nFiltros del panel de envíos.', 'resumen', '--de', 'sid-b', '--desde-transcript');
   cliCon(F.pid, 'sid-f', 'Dejó c.txt sin commitear.', 'resumen', '--de', 'sid-c', '--desde-transcript');
+  cliCon(F.pid, 'sid-f', 'Sólo charla.', 'resumen', '--de', 'sid-d', '--desde-transcript');
   s = cliCon(F.pid, 'sid-f', 'Probé el registro del día.', 'resumen');
   esperar('resumen propio', s.includes('Resumen guardado para main (sid-f'), s);
   s = cliCon(F.pid, 'sid-f', '## Otra cosa\nx', 'archivar');
@@ -306,7 +315,7 @@ try {
   esperar('archivo del día: dos mains numeradas, con su id, la que cerró el día', /### main 1 \(sid-a\) · \d\d:\d\d–\d\d:\d\d · terminó sin cierre/.test(md) && /### main 2 \(sid-f\) · [^\n]* · cerró el día/.test(md), md);
   esperar('archivo del día: resúmenes armados desde el transcript, marcados', md.includes('> Resumen armado por main desde el transcript') && md.includes('Filtros del panel de envíos.'), md);
   esperar('archivo del día: los títulos de un resumen pasan a negrita', md.includes('**paralela-1 · filtros**') && !md.includes('### paralela-1 · filtros'), md);
-  esperar('archivo del día: notas completas y la sesión sin actividad', md.includes('**Notas**') && md.includes('decidimos guardar los resúmenes') && /### paralela-3 \(sid-d\) · \d\d:\d\d · se abrió sin actividad/.test(md), md);
+  esperar('archivo del día: notas completas y la sesión de pura charla', md.includes('**Notas**') && md.includes('decidimos guardar los resúmenes') && md.includes('Sólo charla.') && !md.includes('sin actividad'), md);
   esperar('archivo del día: commits con la sesión que los hizo', md.includes('## Commits del día') && md.includes('cambio en f.txt (main 2)'), md);
   s = cliCon(F.pid, 'sid-f', '## Resumen del día\nOtra vez.', 'archivar', HOY);
   esperar('archivar de nuevo rehace el archivo', s.includes('Rehecho') && fs.readFileSync(archivoHoy, 'utf8').includes('Otra vez.'), s);
@@ -333,6 +342,7 @@ try {
   const G = dormir();
   procesos.push(G);
   hook(G.pid, 'sid-g', 'SessionStart', { source: 'startup' });
+  hook(G.pid, 'sid-g', 'UserPromptSubmit', { prompt: 'x' });
   moverAAyer('sid-g');
   cli(G.pid, 'sid-g', 'nota', 'sigo después de la medianoche');
   s = cli(G.pid, 'sid-g', 'ver', AYER);
@@ -341,12 +351,13 @@ try {
   editar(G.pid, 'sid-g', 'g.txt');
   cliCon(G.pid, 'sid-g', 'Siguió de noche.', 'resumen');
   cli(G.pid, 'sid-g', 'cierre-hecho');
+  cliCon(F.pid, 'sid-f', 'Abrió y miró.', 'resumen', '--de', 'sid-e', '--desde-transcript');
   // Archiva otra sesión (F, de hoy) mientras G, que ya hizo su cierre, sigue abierta.
   s = cliCon(F.pid, 'sid-f', '## Resumen del día\nAyer.', 'archivar', AYER);
   const archivoAyer = path.join(MEMORIA_ESTANDAR, 'resumenes', `${AYER}.md`);
   esperar('Sin autoMemoryDirectory: carpeta estándar y aviso', s.includes('no tiene autoMemoryDirectory') && fs.existsSync(archivoAyer), s);
   md = fs.existsSync(archivoAyer) ? fs.readFileSync(archivoAyer, 'utf8') : '';
-  esperar('El archivo de ayer tiene la sesión que pasó la medianoche', md.includes('Siguió de noche.') && /### main \(sid-\w\) · /.test(md) && md.includes('se abrió sin actividad'), md);
+  esperar('El archivo de ayer tiene la sesión que pasó la medianoche', md.includes('Siguió de noche.') && /### main \(sid-e\) · /.test(md) && md.includes('Abrió y miró.'), md);
   esperar('Una sesión abierta que ya hizo su cierre no figura como "abierta"', /### paralela-\d+ \(sid-g\) · [^\n]* · hizo su cierre \(seguía abierta\)/.test(md), md);
 
   // Limpiar un día pasado: se niega por los cambios sin commitear de sus sesiones; con --forzar borra
@@ -367,6 +378,7 @@ try {
   const H = dormir();
   procesos.push(H);
   hook(H.pid, 'sid-h', 'SessionStart', { source: 'startup' });
+  hook(H.pid, 'sid-h', 'UserPromptSubmit', { prompt: 'x' });
   s = cli(H.pid, 'sid-h', 'estado');
   esperar('Limpieza automática: se van las archivadas de ayer, quedan las de hoy', !s.includes('(sid-g)') && s.includes('(sid-f)') && s.includes('[paralela-1]'), s);
 
@@ -403,6 +415,50 @@ try {
   esperar('Sesiones que ya no están: sin duplicar las que siguen', md.split('(sid-a)').length === 2 && md.split('Trabajó de noche.').length === 2, md);
   esperar('Sesiones que ya no están: su commit conserva quién lo hizo', md.includes('cambio en f.txt (main 2)'), md);
   esperar('Sesiones que ya no están: las mains de la bitácora se numeran después', /### main 4 \(sid-h\)/.test(md), md);
+
+  // 23. Sesiones vacías (ningún mensaje del usuario): no existen para la bitácora.
+  const quedaAlgo = (sid) => fs.readdirSync(DATOS, { recursive: true }).some((n) => String(n).includes(sid));
+  const X = dormir();
+  procesos.push(X);
+  r = hook(X.pid, 'sid-x', 'SessionStart', { source: 'startup' });
+  esperar('Vacía: al abrirse recibe los avisos con su rol', texto(r).includes('sos paralela-') && texto(r).includes('Notas de la sesión'), texto(r));
+  esperar('Vacía: abrirla no escribe nada', !quedaAlgo('sid-x'), '');
+  r = hook(H.pid, 'sid-h', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('Vacía: la main no se entera ni pasa a modo coordinado', !texto(r).includes('Se abrió otra sesión') && !texto(r).includes('Reglas'), texto(r));
+  esperar('Vacía: no aparece en estado', !cli(H.pid, 'sid-h', 'estado').includes('(sid-x)'), '');
+  hook(X.pid, 'sid-x', 'SessionEnd', { reason: 'prompt_input_exit' });
+  X.kill();
+  esperar('Vacía: al cerrarse no queda nada', !quedaAlgo('sid-x'), '');
+  r = hook(H.pid, 'sid-h', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('Vacía: la main no recibe aviso de su cierre', !texto(r).includes('sid-x') && !texto(r).includes('SIN cierre'), texto(r));
+
+  // Registros vacíos de antes de este cambio (se registraban al abrir): uno de ayer cerrado (como el
+  // que trabó un día ya archivado) y uno de hoy con el proceso vivo.
+  const Z = dormir();
+  procesos.push(Z);
+  const vacio = (id, inicio, pid, fin) => fs.writeFileSync(path.join(DATOS, 'sesiones', `${id}.json`), JSON.stringify({
+    id, sids: [id], inicio, coordinada: false, cierre: null, transcripts: {}, commits: [], rol: 'main', numero: 0, etiqueta: 'main', nombre: 'x-main', pid, arbol: REPO, fin, ultima: inicio,
+  }));
+  vacio('sid-vieja', AYER_D.toISOString(), 999999, { motivo: 'other', hora: AYER_D.toISOString() });
+  vacio('sid-zombi', new Date().toISOString(), Z.pid, null);
+  s = cli(H.pid, 'sid-h', 'dias');
+  esperar('Registro vacío viejo: no deja el día sin cerrar y se borra', !s.includes(AYER) && !quedaAlgo('sid-vieja'), s);
+  esperar('Registro vacío con proceso vivo: no aparece en dias', !s.includes('sid-zomb'), s);
+  s = cliCon(H.pid, 'sid-h', '## Resumen del día\nCon una vacía abierta.', 'archivar');
+  esperar('Registro vacío con proceso vivo: archivar no le pide resumen ni lo menciona', s.includes('Rehecho') && !fs.readFileSync(archivoHoy, 'utf8').includes('sid-zomb'), s);
+  vacio('sid-vieja', AYER_D.toISOString(), 999999, { motivo: 'other', hora: AYER_D.toISOString() });
+  const Y = dormir();
+  procesos.push(Y);
+  H.kill();
+  await new Promise((ok) => setTimeout(ok, 300));
+  r = hook(Y.pid, 'sid-y', 'SessionStart', { source: 'startup' });
+  esperar('Registro vacío viejo: al abrir una sesión se descarta y no avisa día sin cerrar', !texto(r).includes('Quedaron días sin cerrar') && !quedaAlgo('sid-vieja'), texto(r));
+  esperar('Registro vacío vivo: no le quita la main a la que se abre', texto(r).includes('sos la main y la única'), texto(r));
+  hook(Z.pid, 'sid-zombi', 'SessionEnd', { reason: 'prompt_input_exit' });
+  esperar('Registro vacío: al cerrarse se borra', !quedaAlgo('sid-zombi'), '');
+  hook(Y.pid, 'sid-y', 'UserPromptSubmit', { prompt: 'sólo una pregunta' });
+  hook(Y.pid, 'sid-y', 'SessionEnd', { reason: 'prompt_input_exit' });
+  esperar('Una sesión con un mensaje y nada más sí queda', quedaAlgo('sid-y'), '');
 } catch (error) {
   fallas++;
   console.log('ERROR', error.stdout || '', error.stderr || '', error);
