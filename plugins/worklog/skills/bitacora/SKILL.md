@@ -42,7 +42,8 @@ en un archivo por día en la memoria del proyecto: `resumenes/AAAA-MM-DD.md`.
 
 ## Qué pasa con los datos
 
-- Nada se borra hasta que el día queda archivado. Si una sesión se cierra sin `/cierre-sesion`, o el
+- Nada se borra hasta que el día queda archivado y terminó (las sesiones de hoy se quedan aunque el
+  día ya esté cerrado: un segundo `/cierre-dia` rearma el archivo con todas). Si una sesión se cierra sin `/cierre-sesion`, o el
   día no se cierra, todo sigue en la bitácora: al abrir otra sesión se avisa de los días sin cerrar, y
   el `/cierre-dia` de ese día arma el resumen de esas sesiones desde su transcript.
 - Una sesión pertenece al día en que arrancó. Si un día hubo dos mains (se cerró una y se abrió

@@ -36,8 +36,11 @@ Si tenías `parallel-sessions`: `claude plugin uninstall parallel-sessions@ships
   de memoria del proyecto, con el resumen del día, las conexiones entre sesiones, el resumen y las
   notas completas de cada sesión, los commits, los pendientes y los docs que quedaron atrás.
 - **Nada se pierde si te olvidás de un cierre**: los datos se borran recién cuando su día quedó
-  archivado. Al abrir una sesión se avisa de los días sin cerrar, y el resumen de una sesión que no
-  hizo su cierre se arma desde su transcript (la conversación completa que guarda Claude Code).
+  archivado y terminó. Al abrir una sesión se avisa de los días sin cerrar, y el resumen de una sesión
+  que no hizo su cierre se arma desde su transcript (la conversación completa que guarda Claude Code).
+- **Un día se puede cerrar más de una vez** (por ejemplo, se cerró a la tarde y se siguió
+  trabajando): el segundo `/cierre-dia` rearma el archivo del día con todas sus sesiones, las del
+  primer cierre incluidas.
 
 **Coordinación (con dos o más sesiones abiertas a la vez):**
 
@@ -72,11 +75,11 @@ sesiones: 3
 ## Resumen del día          (lo escribe quien cierra el día)
 ## Conexiones               (lo que une el trabajo de varias sesiones)
 ## Sesiones
-### main 1 · 09:10–13:40 · terminó sin cierre
+### main 1 (1a2b3c4d) · 09:10–13:40 · terminó sin cierre
 > Resumen armado por main desde el transcript (la sesión no hizo su cierre).
 (resumen, y abajo **Notas** con cada renglón y su hora)
-### paralela-1 · 10:00–16:15 · terminó con cierre
-### main 2 · 15:05–19:40 · cerró el día
+### paralela-1 (5e6f7a8b) · 10:00–16:15 · terminó con cierre
+### main 2 (9c0d1e2f) · 15:05–19:40 · cerró el día
 ## Commits del día          (con la sesión que hizo cada uno)
 ## Pendientes               (issues abiertos y cerrados ese día, con backlog)
 ## Docs que quedaron atrás  (lo que marcó la auditoría rápida, con memory)
@@ -99,7 +102,7 @@ Desde la consola de una sesión (Bash), en la carpeta del repo:
 | `bitacora ver [AAAA-MM-DD]` | La bitácora completa (o la de un día): foco, "En curso", notas, carpetas y pendientes de cada sesión |
 | `bitacora transcript <sesión>` | La conversación de una sesión, condensada (mensajes del usuario y cómo terminó cada turno) |
 | `bitacora archivar [AAAA-MM-DD]` | Arma el archivo del día (lo usa `/cierre-dia`) |
-| `bitacora limpiar [AAAA-MM-DD] [--forzar]` | Borra los datos de un día ya archivado (lo usa `/cierre-dia`) |
+| `bitacora limpiar [AAAA-MM-DD] [--forzar]` | Borra los datos de un día pasado ya archivado (lo usa `/cierre-dia`; hoy no borra nada) |
 | `bitacora foco "<texto>"` | Declara en qué está trabajando esta sesión |
 | `bitacora pasar <main\|paralela-N\|nueva> "<texto>"` | Pasa una tarea a otra sesión |
 | `bitacora estado` | Sesiones, archivos sin commitear de cada una, cambios sin dueño, puertos de desarrollo abiertos |
@@ -136,6 +139,14 @@ Desde la consola de una sesión (Bash), en la carpeta del repo:
 - **El archivo del día lo arma el script**, no Claude: así el formato es siempre el mismo y ningún
   dato (horas, notas, commits) depende de lo que Claude recuerde. Claude sólo aporta los textos de
   resumen.
+- **Las sesiones de hoy no se borran aunque el día esté archivado** (ni `bitacora limpiar`, ni la
+  limpieza al abrir una sesión): el archivo se arma de nuevo entero en cada cierre, así que un segundo
+  cierre del mismo día necesita los datos de todas sus sesiones. Se borran desde el día siguiente.
+  Además, rearmar el archivo nunca pierde una sesión: si el archivo anterior tiene una que ya no está
+  en la bitácora (por ejemplo, de antes de este cambio), se copia tal cual, con quién hizo sus commits.
+  Para eso cada sesión lleva su id corto en el título. Descartado: un archivo por cierre (rompe "un
+  archivo por día") y agregar el segundo cierre abajo del primero (el día quedaría con dos resúmenes
+  y dos listas de commits).
 - **En la memoria del proyecto, fuera del índice**: privada, con historial y sincronizada entre
   máquinas cuando hay `memory-sync`. Descartado: el repo del proyecto (hay repos públicos, y los docs
   dicen lo vigente, no lo que pasó cada día) y un repo aparte (otro repo y otra sincronización para

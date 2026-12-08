@@ -212,7 +212,7 @@ const USO = [
   '  ver [AAAA-MM-DD]                              la bitácora completa (o la de un día)',
   '  transcript <sesión>                           la conversación de una sesión, condensada',
   '  archivar [AAAA-MM-DD]                         arma resumenes/<fecha>.md (secciones por entrada estándar)',
-  '  limpiar [AAAA-MM-DD] [--forzar]               borra los datos de un día ya archivado',
+  '  limpiar [AAAA-MM-DD] [--forzar]               borra los datos de un día pasado ya archivado',
   '  estado | mis-archivos | cierre-hecho | foco "<texto>" | pasar <main|paralela-N|nueva> "<texto>"',
 ].join('\n');
 

@@ -78,6 +78,11 @@ bitacora <comando>
 10. **Archivar el día**: `bitacora archivar DIA`, con las secciones por la entrada estándar. Los
     resúmenes de cada sesión, sus notas y los commits los pone el script **tal cual**: no se
     reescriben acá.
+    **Si el día ya se había cerrado** (existe `resumenes/DIA.md` en la carpeta de memoria del
+    proyecto), leerlo antes: el script lo rearma entero, así que las secciones que se le pasan cubren
+    **el día completo**: el resumen del día suma lo del cierre anterior y lo nuevo, y no se pierden las
+    conexiones, pendientes ni docs atrasados que seguían vigentes. Las sesiones del cierre anterior las
+    pone el script (si alguna ya no está en la bitácora, la copia tal cual y lo avisa).
     ```bash
     bitacora archivar DIA <<'EOF'
     ## Resumen del día
@@ -98,7 +103,8 @@ bitacora <comando>
     esta máquina (`memoria vincular <nombre>` lo pasa al repo de memorias).
 
 11. **Limpiar**: `bitacora limpiar DIA` (se niega si las sesiones de ese día dejaron cambios sin
-    commitear; `--forzar` sólo con el OK del usuario).
+    commitear; `--forzar` sólo con el OK del usuario). Si DIA es hoy no borra nada: los datos se
+    quedan por si el día se vuelve a cerrar y se limpian solos desde mañana.
 
 12. **Memoria sincronizada**: si el plugin `memory-sync` está instalado, `memoria subir` (sube las
     memorias y el archivo del día a las otras máquinas). Si falla, decirlo.

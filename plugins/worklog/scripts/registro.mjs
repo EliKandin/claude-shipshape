@@ -2,8 +2,10 @@
 // sesión anota y los commits, que se anotan solos), la línea "En curso", el resumen de cada sesión y
 // el archivo del día (resumenes/AAAA-MM-DD.md en la carpeta de memoria del proyecto).
 //
-// Ciclo de vida de los datos: nada se borra hasta que el día queda archivado. Una sesión cerrada sin
-// su cierre, o un día que no se cerró, siguen en la bitácora hasta su /cierre-dia.
+// Ciclo de vida de los datos: nada se borra hasta que el día queda archivado y terminó. Una sesión
+// cerrada sin su cierre, o un día que no se cerró, siguen en la bitácora hasta su /cierre-dia; las de
+// hoy siguen aunque el día ya esté archivado, para que un segundo cierre del mismo día lo rearme
+// entero.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -71,12 +73,13 @@ function estadoDe(s) {
 const sinTitulos = (texto) => texto.replace(/^#{1,6}\s+(.+?)\s*#*\s*$/gm, '**$1**');
 
 // Nombres para mostrar las sesiones de un día: si ese día hubo más de una main (una se cerró y se
-// abrió otra), se numeran por orden de inicio: main 1, main 2.
-function nombresDelDia(sesionesDelDia) {
+// abrió otra), se numeran por orden de inicio: main 1, main 2. mainsPrevias son las mains que ya no
+// están en la bitácora pero figuran en el archivo del día: las de la bitácora se numeran después.
+function nombresDelDia(sesionesDelDia, mainsPrevias = 0) {
   const mains = sesionesDelDia.filter((s) => s.rol === 'main');
   const nombres = new Map();
   for (const s of sesionesDelDia) {
-    nombres.set(s.id, s.rol === 'main' && mains.length > 1 ? `main ${mains.indexOf(s) + 1}` : s.etiqueta);
+    nombres.set(s.id, s.rol === 'main' && mains.length + mainsPrevias > 1 ? `main ${mainsPrevias + mains.indexOf(s) + 1}` : s.etiqueta);
   }
   return nombres;
 }
@@ -271,12 +274,14 @@ export function despuesDeHerramienta(p, sesion, entrada, herramientas) {
   return [`Hiciste un commit (quedó anotado en tu nota): agregá en 1 a 3 renglones qué hiciste y por qué con ${comandoCli('nota "<texto>"')}.`];
 }
 
-// Al abrir una sesión sola: borra las sesiones terminadas cuyo día ya quedó archivado y que no
-// tienen nada nuevo ni cambios sin commitear (todo lo suyo ya está en el archivo del día).
+// Al abrir una sesión sola: borra las sesiones terminadas cuyo día ya terminó y quedó archivado, y
+// que no tienen nada nuevo ni cambios sin commitear (todo lo suyo ya está en el archivo del día). Las
+// de hoy se quedan: si el día se vuelve a cerrar, el archivo se rearma con ellas.
 export function limpiarArchivadas(p) {
   const pendientes = cambiosSinCommitear(p.arbol);
+  const hoy = fechaLocal();
   for (const s of todasLasSesiones(p)) {
-    if (estaViva(s) || pendienteDeArchivar(p, s)) continue;
+    if (diaDe(s) >= hoy || estaViva(s) || pendienteDeArchivar(p, s)) continue;
     if (archivosDe(p, s.id).some((a) => pendientes.has(claveRuta(a.ruta)))) continue;
     registrarEvento(p, `borrado: ${s.etiqueta} (día ${diaDe(s)} ya archivado)`);
     borrarSesion(p, s.id);
@@ -409,8 +414,10 @@ const diaSiguiente = (dia) => {
   return fechaLocal(d.toISOString());
 };
 
-// Los commits de un día en todas las ramas locales, con la sesión que los hizo si se sabe.
-function commitsDelDia(p, dia, sesiones, nombres) {
+// Los commits de un día en todas las ramas locales, con la sesión que los hizo si se sabe. previos
+// son los renglones del archivo del día anterior (hash corto → renglón): si la sesión de un commit ya
+// no está en la bitácora, se conserva el renglón que la nombraba.
+function commitsDelDia(p, dia, sesiones, nombres, previos = new Map()) {
   let salida = '';
   try {
     salida = git(p.proyecto, 'log', '--branches', `--since=${dia}T00:00:00`, `--until=${diaSiguiente(dia)}T00:00:00`, '--reverse', '--format=%H%x09%h%x09%s');
@@ -423,8 +430,38 @@ function commitsDelDia(p, dia, sesiones, nombres) {
     .map((l) => {
       const [hash, corto, asunto] = l.split('\t');
       const quien = sesiones.find((s) => (s.commits || []).includes(hash));
+      if (!quien && previos.has(corto)) return previos.get(corto);
       return `- ${corto} ${asunto}${quien ? ` (${nombres.get(quien.id)})` : ''}`;
     });
+}
+
+// Lo que hay que conservar de un archivo del día que ya existía (un cierre anterior del mismo día):
+// las secciones de sesiones que ya no están en la bitácora (se copian tal cual, para que rearmar el
+// archivo nunca pierda una sesión) y los renglones de sus commits. Cada sesión se reconoce por su id
+// corto en el título ("### main (1a2b3c4d) · 09:00–..."); en un archivo viejo sin ids, por su nombre
+// y su hora de inicio.
+function delCierreAnterior(texto, sesiones) {
+  const seccion = (titulo) => {
+    const m = texto.match(new RegExp(`^## ${titulo}\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, 'm'));
+    return m ? m[1] : '';
+  };
+  const bloques = seccion('Sesiones').split(/^(?=### )/m).filter((b) => b.startsWith('### '));
+  const conservadas = [];
+  for (const bloque of bloques) {
+    const m = bloque.match(/^### (.+?)(?: \(([^()\s]+)\))? · (\d\d:\d\d)/);
+    if (!m) continue;
+    const [, nombre, id, inicio] = m;
+    const sigue = sesiones.some((s) =>
+      id ? idCorto(s) === id : horaCorta(s.inicio) === inicio && nombre.startsWith(s.rol === 'main' ? 'main' : s.etiqueta),
+    );
+    if (!sigue) conservadas.push({ nombre, texto: bloque.trim(), conActividad: !bloque.split('\n')[0].includes('se abrió sin actividad') });
+  }
+  const commits = new Map();
+  for (const linea of seccion('Commits del día').split('\n')) {
+    const m = linea.match(/^- (\S+) .*\)$/);
+    if (m) commits.set(m[1], linea);
+  }
+  return { conservadas, commits };
 }
 
 // bitacora archivar [fecha]: arma resumenes/<fecha>.md en la carpeta de memoria del proyecto. El
@@ -440,7 +477,11 @@ export function cmdArchivar(fecha) {
     console.log(`No hay sesiones del ${dia} en la bitácora.`);
     process.exit(1);
   }
-  const nombres = nombresDelDia(sesiones);
+  const { carpeta, configurada } = carpetaMemoria(p);
+  const destino = path.join(carpeta, 'resumenes', `${dia}.md`);
+  const rehecho = fs.existsSync(destino);
+  const anterior = rehecho ? delCierreAnterior(fs.readFileSync(destino, 'utf8'), sesiones) : { conservadas: [], commits: new Map() };
+  const nombres = nombresDelDia(sesiones, anterior.conservadas.filter((b) => b.nombre.startsWith('main')).length);
   const conActividad = sesiones.filter((s) => tuvoActividad(p, s));
   const sinResumen = conActividad.filter((s) => !resumenDe(p, s.id));
   if (sinResumen.length) {
@@ -461,7 +502,7 @@ export function cmdArchivar(fecha) {
     `fecha: ${dia}`,
     `proyecto: ${proyecto}`,
     `cerrado: ${fechaLocal()} ${horaCorta(ahora())} por ${quien}`,
-    `sesiones: ${conActividad.length}`,
+    `sesiones: ${conActividad.length + anterior.conservadas.filter((b) => b.conActividad).length}`,
     '---',
     '',
     `# ${dia} · ${proyecto}`,
@@ -473,33 +514,36 @@ export function cmdArchivar(fecha) {
   ];
   if (secciones['Conexiones']) md.push('## Conexiones', '', secciones['Conexiones'], '');
   md.push('## Sesiones', '');
+  for (const bloque of anterior.conservadas) md.push(bloque.texto, '');
   for (const s of sesiones) {
-    const nombre = nombres.get(s.id);
+    const nombre = `${nombres.get(s.id)} (${idCorto(s)})`;
     if (!conActividad.includes(s)) {
       md.push(`### ${nombre} · ${horaCorta(s.inicio)} · se abrió sin actividad`, '');
       continue;
     }
-    const estado = s.id === actual?.id ? 'cerró el día' : estadoDe(s);
+    const estado = s.id === actual?.id || (s.cerroElDia && !estaViva(s)) ? 'cerró el día' : estadoDe(s);
     const fin = estaViva(s) && s.id !== actual?.id ? '…' : horaCorta(s.id === actual?.id ? ahora() : ultimaActividad(p, s));
     const resumen = resumenDe(p, s.id);
     md.push(`### ${nombre} · ${horaCorta(s.inicio)}–${fin} · ${estado}`, '');
     if (resumen.desdeTranscript) md.push(`> Resumen armado por ${resumen.autor || 'otra sesión'} desde el transcript (la sesión no hizo su cierre).`, '');
     md.push(sinTitulos(resumen.texto.trim()), '', '**Notas**', '', leerNota(p, s.id) || '_(sin notas)_', '');
   }
-  const commits = commitsDelDia(p, dia, sesiones, nombres);
+  const commits = commitsDelDia(p, dia, sesiones, nombres, anterior.commits);
   md.push('## Commits del día', '', commits.length ? commits.join('\n') : '_(ninguno)_', '');
   if (secciones['Pendientes']) md.push('## Pendientes', '', secciones['Pendientes'], '');
   if (secciones['Docs que quedaron atrás']) md.push('## Docs que quedaron atrás', '', secciones['Docs que quedaron atrás'], '');
 
-  const { carpeta, configurada } = carpetaMemoria(p);
-  const destino = path.join(carpeta, 'resumenes', `${dia}.md`);
-  const rehecho = fs.existsSync(destino);
   fs.mkdirSync(path.dirname(destino), { recursive: true });
   fs.writeFileSync(destino, md.join('\n').replace(/\n{3,}/g, '\n\n'));
   const marca = ahora();
   for (const s of sesiones) actualizarSesion(p, s.id, { archivada: marca });
+  // La que cierra el día lo deja marcado, para que un cierre posterior del mismo día la siga mostrando así.
+  if (actual && sesiones.some((s) => s.id === actual.id)) actualizarSesion(p, actual.id, { cerroElDia: true });
   registrarEvento(p, `archivado el ${dia} (${sesiones.length} sesiones) en ${destino}`);
   console.log(`${rehecho ? 'Rehecho' : 'Guardado'}: ${conBarras(destino)}`);
+  if (anterior.conservadas.length) {
+    console.log(`Del cierre anterior se conservaron tal cual ${anterior.conservadas.length} ${anterior.conservadas.length === 1 ? 'sesión que ya no está' : 'sesiones que ya no están'} en la bitácora: ${anterior.conservadas.map((b) => b.nombre).join(', ')}.`);
+  }
   if (!configurada) {
     console.log('El proyecto no tiene autoMemoryDirectory: quedó en la memoria local de esta máquina, sin sincronizar (con memory-sync, `memoria vincular <nombre>` lo pasa al repo de memorias).');
   }
@@ -508,7 +552,9 @@ export function cmdArchivar(fecha) {
 
 // bitacora limpiar [fecha] [--forzar]: borra los datos de las sesiones de ese día, ya archivado. Las
 // que siguen abiertas se conservan (se borran solas cuando terminan). Se niega si el día no está
-// archivado, o si sus sesiones dejaron cambios sin commitear (salvo --forzar).
+// archivado, o si sus sesiones dejaron cambios sin commitear (salvo --forzar). Hoy no borra nada: el
+// día puede volver a cerrarse, y para rearmar su archivo hacen falta todas sus sesiones; se limpia
+// solo al abrir una sesión un día posterior.
 export function cmdLimpiar(fecha, forzar) {
   const p = proyectoActual();
   const dia = fecha || fechaLocal();
@@ -519,6 +565,9 @@ export function cmdLimpiar(fecha, forzar) {
   if (sinArchivar.length) {
     console.log(`El ${dia} tiene sesiones sin archivar o con novedades después del archivo (${sinArchivar.map((s) => `${s.etiqueta} ${idCorto(s)}`).join(', ')}). Primero: bitacora archivar ${dia}.`);
     process.exit(1);
+  }
+  if (dia >= fechaLocal()) {
+    return console.log(`El ${dia} es hoy: sus datos se quedan por si el día se vuelve a cerrar, y se limpian solos al abrir una sesión desde mañana.`);
   }
   const cambios = cambiosSinCommitear(p.arbol);
   const pendientes = [...new Set(sesiones.flatMap((s) => archivosDe(p, s.id)).filter((a) => cambios.has(claveRuta(a.ruta))).map((a) => relativa(p, a.ruta)))];
