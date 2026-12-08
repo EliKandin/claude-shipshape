@@ -31,7 +31,11 @@ Si tenías `parallel-sessions`: `claude plugin uninstall parallel-sessions@ships
 - **"En curso"**: antes de empezar un cambio, la sesión anota qué va a hacer (el hook lo pide en la
   primera edición después de cada commit). Si la sesión se compacta o se cierra la terminal, queda
   escrito qué estaba en curso, y al retomarla se le recuerda.
-- **Resumen de cada sesión** al cerrarla (`/cierre-sesion`), con su nota y su propio contexto.
+- **Resumen de cada sesión** al cerrarla (`/cierre-sesion`), con su nota y su propio contexto. Si
+  la sesión sigue trabajando después de escribirlo, el resumen queda **viejo**: `bitacora dias` y
+  `bitacora ver` lo marcan, y el cierre del día no se arma hasta rehacerlo (así el archivo del día
+  nunca cuenta una sesión a medias). Cuenta como trabajo anotar en la nota (también un commit, que se
+  anota solo) o editar archivos del repo; editar memorias no.
 - **Archivo del día** (`/cierre-dia [fecha]`, un día por vez): `resumenes/AAAA-MM-DD.md` en la carpeta
   de memoria del proyecto, con el resumen del día, las conexiones entre sesiones, el resumen y las
   notas completas de cada sesión, los commits, los pendientes y los docs que quedaron atrás.

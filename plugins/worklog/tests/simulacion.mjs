@@ -376,9 +376,18 @@ try {
   fs.writeFileSync(path.join(REPO, '.claude', 'settings.local.json'), JSON.stringify({ autoMemoryDirectory: MEMORIA_CONFIGURADA }));
   cli(H.pid, 'sid-h', 'nota', 'trabajo de la noche');
   cliCon(H.pid, 'sid-h', 'Trabajó de noche.', 'resumen');
+  // F siguió trabajando después de su cierre (paso 18): su resumen quedó viejo y el cierre lo frena.
+  // El de H, escrito después de su última nota, está al día.
+  s = cliCon(H.pid, 'sid-h', '## Resumen del día\nEl día entero.', 'archivar');
+  esperar('Resumen viejo: archivar se niega y dice cuál', s.includes('Resúmenes viejos') && s.includes('main 2 (sid-f)') && !s.includes('sid-h') && !s.includes('Faltan resúmenes'), s);
+  s = cli(H.pid, 'sid-h', 'dias');
+  esperar('dias: marca el resumen viejo', /main 2 \(sid-f\).*con resumen viejo \(siguió trabajando después\)/.test(s) && !/sid-h.*viejo/.test(s), s);
+  s = cli(H.pid, 'sid-h', 'ver', HOY);
+  esperar('ver: marca el resumen viejo', s.includes('pero viejo: siguió trabajando después de escribirlo'), s);
+  cliCon(H.pid, 'sid-h', 'Probé el registro del día y anotó algo más después del cierre.', 'resumen', '--de', 'sid-f', '--desde-transcript');
   s = cliCon(H.pid, 'sid-h', '## Resumen del día\nEl día entero.', 'archivar');
   md = fs.readFileSync(archivoHoy, 'utf8');
-  esperar('Segundo cierre: rehecho con las sesiones del primero y la nueva', s.includes('Rehecho') && !s.includes('se conservaron') && md.includes('Trabajó en a.txt y b.txt.') && md.includes('Trabajó de noche.'), s + md);
+  esperar('Segundo cierre: rehecho con las sesiones del primero y la nueva', s.includes('Rehecho') && !s.includes('se conservaron') && md.includes('Trabajó en a.txt y b.txt.') && md.includes('Trabajó de noche.') && md.includes('anotó algo más después del cierre'), s + md);
   esperar('Segundo cierre: las dos que cerraron el día y tres mains', /### main 2 \(sid-f\) · [^\n]* · cerró el día/.test(md) && /### main 3 \(sid-h\) · [^\n]* · cerró el día/.test(md), md);
 
   // 22. Archivo del día con sesiones que ya no están en la bitácora (borradas antes de este arreglo, o
@@ -390,7 +399,7 @@ try {
   fs.writeFileSync(archivoHoy, fs.readFileSync(archivoHoy, 'utf8').replace('## Sesiones\n', '## Sesiones\n\n### main · 06:00–07:00 · cerró el día\n\nSesión vieja, sin id.\n\n**Notas**\n\n- 06:30 algo\n'));
   s = cliCon(H.pid, 'sid-h', '## Resumen del día\nOtra vuelta.', 'archivar');
   md = fs.readFileSync(archivoHoy, 'utf8');
-  esperar('Sesiones que ya no están: se conservan y se avisa', s.includes('se conservaron tal cual 2 sesiones') && md.includes('Sesión vieja, sin id.') && md.includes('Probé el registro del día.'), s + md);
+  esperar('Sesiones que ya no están: se conservan y se avisa', s.includes('se conservaron tal cual 2 sesiones') && md.includes('Sesión vieja, sin id.') && md.includes('anotó algo más después del cierre'), s + md);
   esperar('Sesiones que ya no están: sin duplicar las que siguen', md.split('(sid-a)').length === 2 && md.split('Trabajó de noche.').length === 2, md);
   esperar('Sesiones que ya no están: su commit conserva quién lo hizo', md.includes('cambio en f.txt (main 2)'), md);
   esperar('Sesiones que ya no están: las mains de la bitácora se numeran después', /### main 4 \(sid-h\)/.test(md), md);

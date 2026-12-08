@@ -43,9 +43,11 @@ bitacora <comando>
    `git log --branches --since="DIA 00:00" --until="<DIA + 1> 00:00"` (con la hora: con la fecha
    sola, git la toma a la hora actual). Los traspasos sin recibir se mencionan en el resumen.
 
-6. **Resúmenes que falten** (las sesiones de DIA que `bitacora dias` muestra "sin resumen"):
-   - **Esta sesión**: escribir su resumen con su nota y su contexto, igual que el paso 5 de
-     `/cierre-sesion`, y guardarlo con `bitacora resumen`.
+6. **Resúmenes que falten o estén viejos** (las sesiones de DIA que `bitacora dias` muestra "sin
+   resumen" o "con resumen viejo": siguieron trabajando después de escribirlo, y el resumen no cuenta
+   lo último). Uno viejo se rehace entero, con lo que ya decía más lo nuevo:
+   - **Esta sesión**: su resumen se escribe **al final, en el paso 10**, para que cuente también lo
+     que haga en los pasos 7 a 9 (si edita o commitea docs después de escribirlo, quedaría viejo).
    - **Otra sesión todavía abierta**: pedirle por `SendMessage` que haga `/cierre-sesion`.
    - **Una sesión que terminó sin su cierre**: `bitacora transcript <id>` (su conversación condensada:
      cada mensaje del usuario y cómo terminó cada turno) junto con su nota. Con eso, escribir su
@@ -75,7 +77,9 @@ bitacora <comando>
 9. **Pendientes**: si el plugin `backlog` está instalado y el repo lo usa, `pendientes ver --dia DIA`
    (issues abiertos y cerrados ese día).
 
-10. **Archivar el día**: `bitacora archivar DIA`, con las secciones por la entrada estándar. Los
+10. **Archivar el día**: primero, el resumen de esta sesión con su nota y su contexto (igual que el
+    paso 5 de `/cierre-sesion`), guardado con `bitacora resumen`. Después, `bitacora archivar DIA`,
+    con las secciones por la entrada estándar. Los
     resúmenes de cada sesión, sus notas y los commits los pone el script **tal cual**: no se
     reescriben acá.
     **Si el día ya se había cerrado** (existe `resumenes/DIA.md` en la carpeta de memoria del

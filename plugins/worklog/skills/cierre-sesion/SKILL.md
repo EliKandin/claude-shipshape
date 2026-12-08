@@ -53,6 +53,8 @@ bitacora <comando>
      EOF
      ```
    Va tal cual al archivo del día (`resumenes/AAAA-MM-DD.md` en la memoria del proyecto).
+   Si la sesión sigue trabajando después (anota algo, commitea o edita archivos del repo), el resumen
+   queda viejo y el cierre del día no lo acepta: al terminar, se vuelve a escribir entero.
 
 6. **Marcar el cierre**: `bitacora cierre-hecho`.
 

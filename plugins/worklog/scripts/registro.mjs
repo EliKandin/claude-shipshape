@@ -50,15 +50,27 @@ function ultimaActividad(p, s) {
   return new Date(Math.max(...marcas.filter(Boolean))).toISOString();
 }
 
-// ¿La sesión siguió trabajando después de que su día quedó archivado? Anotó en su nota, rehízo su
-// resumen o editó archivos del repo. Editar memorias (fuera del repo) no cuenta: el archivo del día no
-// las registra, y el cierre del día suele terminar justamente dejándolas al día.
+// ¿La sesión trabajó después de un momento (en milisegundos)? Anotó en su nota (a mano, o un commit
+// que se anotó solo) o editó archivos del repo. Editar memorias (fuera del repo) no cuenta: el
+// archivo del día no las registra, y los cierres suelen terminar justamente dejándolas al día.
+function trabajoDespuesDe(p, s, desde) {
+  if (modificado(archivoNota(p, s.id)) > desde) return true;
+  const repo = claveRuta(p.arbol) + '/';
+  return archivosDe(p, s.id).some((a) => Date.parse(a.hora) > desde && claveRuta(a.ruta).startsWith(repo));
+}
+
+// ¿La sesión siguió trabajando después de que su día quedó archivado? Trabajó o rehízo su resumen.
 export function novedadesTrasArchivo(p, s) {
   if (!s.archivada) return false;
   const despues = Date.parse(s.archivada);
-  if ([archivoNota(p, s.id), archivoResumen(p, s.id)].some((a) => modificado(a) > despues)) return true;
-  const repo = claveRuta(p.arbol) + '/';
-  return archivosDe(p, s.id).some((a) => Date.parse(a.hora) > despues && claveRuta(a.ruta).startsWith(repo));
+  return modificado(archivoResumen(p, s.id)) > despues || trabajoDespuesDe(p, s, despues);
+}
+
+// ¿El resumen de la sesión quedó viejo? Pasa cuando siguió trabajando después de escribirlo (por
+// ejemplo, hizo su cierre y después siguió): el resumen no cuenta lo último y hay que rehacerlo.
+export function resumenViejo(p, s) {
+  const resumen = resumenDe(p, s.id);
+  return Boolean(resumen) && trabajoDespuesDe(p, s, Date.parse(resumen.hora));
 }
 
 const pendienteDeArchivar = (p, s) => !s.archivada || novedadesTrasArchivo(p, s);
@@ -362,7 +374,7 @@ export function cmdDias() {
       const actividad = tuvoActividad(p, s);
       console.log(
         `   ${nombres.get(s.id)} (${idCorto(s)})${s.id === actual?.id ? ' (esta sesión)' : ''} · ${horaCorta(s.inicio)}–${estaViva(s) ? '…' : horaCorta(ultimaActividad(p, s))} · ${estadoDe(s)} · ` +
-          (!actividad ? 'sin actividad' : resumen ? `con resumen${resumen.desdeTranscript ? ' (desde el transcript)' : ''}` : 'sin resumen') +
+          (!actividad ? 'sin actividad' : resumen ? `con resumen${resumen.desdeTranscript ? ' (desde el transcript)' : ''}${resumenViejo(p, s) ? ' viejo (siguió trabajando después)' : ''}` : 'sin resumen') +
           (s.archivada ? (novedadesTrasArchivo(p, s) ? ' · con novedades después del cierre' : ' · archivada') : ''),
       );
     }
@@ -484,8 +496,11 @@ export function cmdArchivar(fecha) {
   const nombres = nombresDelDia(sesiones, anterior.conservadas.filter((b) => b.nombre.startsWith('main')).length);
   const conActividad = sesiones.filter((s) => tuvoActividad(p, s));
   const sinResumen = conActividad.filter((s) => !resumenDe(p, s.id));
-  if (sinResumen.length) {
-    console.log(`Faltan resúmenes de: ${sinResumen.map((s) => `${nombres.get(s.id)} (${idCorto(s)})`).join(', ')}.`);
+  const viejos = conActividad.filter((s) => resumenViejo(p, s));
+  if (sinResumen.length || viejos.length) {
+    const lista = (ss) => ss.map((s) => `${nombres.get(s.id)} (${idCorto(s)})`).join(', ');
+    if (sinResumen.length) console.log(`Faltan resúmenes de: ${lista(sinResumen)}.`);
+    if (viejos.length) console.log(`Resúmenes viejos (la sesión siguió trabajando después de escribirlo; hay que rehacerlo con lo último): ${lista(viejos)}.`);
     console.log('Cada sesión lo escribe en su /cierre-sesion; el de una sesión sin cierre se arma con bitacora transcript <sesión> + su nota y se guarda con bitacora resumen --de <sesión> --desde-transcript.');
     process.exit(1);
   }
@@ -591,6 +606,7 @@ export const infoDeSesion = (p, s, nombres) => ({
   nombre: nombres.get(s.id),
   estado: estadoDe(s),
   resumen: resumenDe(p, s.id),
+  resumenViejo: resumenViejo(p, s),
   actividad: tuvoActividad(p, s),
   fin: estaViva(s) ? null : ultimaActividad(p, s),
 });
