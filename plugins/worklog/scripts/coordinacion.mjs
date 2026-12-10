@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import {
   ahora, claveRuta, conBarras, leerJson, escribirJson, todasLasSesiones, estaViva, archivosDe, carpetasDe,
   archivoArchivos, archivoNota, archivoVistos, carpetaTraspasos, cambiosSinCommitear, invocacionesDeGit,
-  anotarEnNota, actualizarSesion, relativa, comandoCli, proyectoActual, sesionActual, horaCorta,
+  anotarEnNota, actualizarSesion, relativa, comandoCli, proyectoActual, sesionActual, horaCorta, diaDe, fechaLocal,
 } from './nucleo.mjs';
 
 // ---------------------------------------------------------------------------------------------
@@ -73,6 +73,8 @@ function duenioDe(p, ruta, sesiones) {
 }
 
 // Archivos de una sesión que siguen con cambios sin commitear, con su dueño si son compartidos.
+// El dueño va con su id (`duenioId`, para comparar) y su etiqueta (`duenio`, para mostrar): las
+// etiquetas se repiten entre días, el id no.
 export function pendientesDe(p, sesion, sesiones, cambios) {
   const vistos = new Map();
   for (const a of archivosDe(p, sesion.id)) {
@@ -80,7 +82,7 @@ export function pendientesDe(p, sesion, sesiones, cambios) {
     if (!cambios.has(clave) || vistos.has(clave)) continue;
     const otras = sesiones.filter((s) => s.id !== sesion.id && archivosDe(p, s.id).some((b) => claveRuta(b.ruta) === clave));
     const duenio = otras.length ? duenioDe(p, a.ruta, [sesion, ...otras]) : sesion;
-    vistos.set(clave, { ruta: a.ruta, compartidoCon: otras.map((s) => s.etiqueta), duenio: duenio?.etiqueta });
+    vistos.set(clave, { ruta: a.ruta, compartidoCon: otras.map((s) => s.etiqueta), duenio: duenio?.etiqueta, duenioId: duenio?.id });
   }
   return [...vistos.values()];
 }
@@ -148,7 +150,12 @@ export function recibirTraspasos(p, sesion) {
   for (const t of todosLosTraspasos(p)) {
     if (t.receptor || t.de === sesion.id) continue;
     // "nueva": una sesión registrada después del traspaso (se registra con su primer mensaje).
-    const esParaMi = t.para === 'nueva' ? sesion.inicio > t.hora : t.para === sesion.etiqueta;
+    // Una etiqueta (main, paralela-N) sólo vale dentro de un día: lo recibe la sesión con esa etiqueta
+    // si es del día del traspaso o si ya existía cuando se hizo (una que pasó la medianoche).
+    const esParaMi =
+      t.para === 'nueva'
+        ? sesion.inicio > t.hora
+        : t.para === sesion.etiqueta && (diaDe(sesion) === fechaLocal(t.hora) || sesion.inicio < t.hora);
     if (!esParaMi) continue;
     try {
       fs.mkdirSync(path.join(carpetaTraspasos(p), 'entregados'), { recursive: true });
@@ -327,8 +334,8 @@ export function cmdMisArchivos() {
   if (!sesion) return console.log('Esta sesión no está registrada en la bitácora (¿corrió el hook?). Revisá git status a mano.');
   const pendientes = pendientesDe(p, sesion, todasLasSesiones(p), cambiosSinCommitear(p.arbol));
   if (!pendientes.length) return console.log(`[${sesion.etiqueta}] No tenés archivos con cambios sin commitear.`);
-  const propios = pendientes.filter((a) => a.duenio === sesion.etiqueta);
-  const ajenos = pendientes.filter((a) => a.duenio !== sesion.etiqueta);
+  const propios = pendientes.filter((a) => a.duenioId === sesion.id);
+  const ajenos = pendientes.filter((a) => a.duenioId !== sesion.id);
   console.log(`[${sesion.etiqueta}] Tus archivos con cambios sin commitear:`);
   for (const a of propios) console.log(`  ${relativa(p, a.ruta)}${a.compartidoCon.length ? `   (compartido con ${a.compartidoCon.join(', ')}; sos el dueño, incluye sus cambios)` : ''}`);
   if (ajenos.length) {
@@ -362,7 +369,7 @@ export function cmdPasar(destino, texto) {
   if (destino === sesion.etiqueta) return console.log('No podés pasarte una tarea a vos misma.');
   const sesiones = todasLasSesiones(p);
   const archivos = pendientesDe(p, sesion, sesiones, cambiosSinCommitear(p.arbol))
-    .filter((a) => a.duenio === sesion.etiqueta)
+    .filter((a) => a.duenioId === sesion.id)
     .map((a) => a.ruta);
   const traspaso = { id: crypto.randomUUID(), de: sesion.id, deEtiqueta: sesion.etiqueta, para: destino, texto, hora: ahora(), archivos };
   fs.mkdirSync(carpetaTraspasos(p), { recursive: true });

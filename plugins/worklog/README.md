@@ -52,7 +52,7 @@ Si tenías `parallel-sessions`: `claude plugin uninstall parallel-sessions@ships
 **Coordinación (con dos o más sesiones abiertas a la vez):**
 
 - **Roles automáticos**: la primera sesión abierta en un repo es la `main`; las que se abren mientras
-  está abierta son `paralela-1`, `paralela-2`... Cada una recibe un nombre de sesión (`<repo>-main`,
+  está abierta son `paralela-1`, `paralela-2`... (la numeración arranca de nuevo cada día). Cada una recibe un nombre de sesión (`<repo>-main`,
   `<repo>-paralela-1`) para mandarse mensajes entre sí.
 - **Avisos**: al editar un archivo que otra sesión abierta tocó y no commiteó (el "dueño" es la
   primera que lo editó, y es quien lo commitea); cuando otra sesión se abre o se cierra; si se cerró
@@ -65,7 +65,8 @@ Si tenías `parallel-sessions`: `claude plugin uninstall parallel-sessions@ships
   abrirse (junto con las carpetas que toca cada una) y cuando cambia.
 - **Traspasos** (`bitacora pasar paralela-2 "..."`): una sesión le pasa una tarea a otra, o a la
   próxima sesión en la que se escriba (`nueva`). La receptora recibe el aviso con la nota de origen y los archivos
-  pendientes de la tarea pasan a ser suyos.
+  pendientes de la tarea pasan a ser suyos. Un traspaso a `main` o `paralela-N` lo recibe una sesión
+  con esa etiqueta del mismo día (o una que ya estaba abierta cuando se hizo).
 
 ## El archivo del día
 
@@ -152,6 +153,13 @@ Desde la consola de una sesión (Bash), en la carpeta del repo:
   estuviera abierta (sin usar) antes del traspaso: una sesión empieza a existir con su primer mensaje,
   y si el usuario se va a una terminal abierta, el traspaso le llega ahí. Descartado: sólo terminales
   abiertas después del traspaso (habría que volver a guardar algo al abrir cada terminal).
+- **Las etiquetas (`main`, `paralela-N`) valen dentro de un día.** Las paralelas se numeran contando
+  sólo las sesiones de hoy y las que siguen abiertas: las de días anteriores que quedan guardadas
+  (por cambios sin commitear) no suman. Como entonces una etiqueta se repite entre días, lo que tiene
+  que identificar a una sesión usa su id: el dueño de un archivo se compara por id, y un traspaso
+  dirigido a una etiqueta sólo lo recibe una sesión de ese día (o una ya abierta en ese momento). Una
+  sesión retomada conserva su número, salvo que hoy ya lo tenga otra. Descartado: seguir contando las
+  sesiones viejas guardadas (una paralela nueva salía `paralela-2` siendo la única del día).
 - **Lo mecánico lo anotan los hooks** (sesiones, archivos, commits); la sesión sólo escribe el qué y
   el porqué. Una bitácora escrita a mano por cada sesión queda incompleta.
 - **El detalle no depende de la memoria de Claude**: las notas se escriben en el momento ("En curso"

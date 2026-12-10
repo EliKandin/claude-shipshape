@@ -529,6 +529,58 @@ try {
   cli(W.pid, 'sid-w', 'pasar', 'nueva', 'seguir con la terminal ya abierta');
   r = hook(V.pid, 'sid-v', 'UserPromptSubmit', { prompt: 'x' });
   esperar('Traspaso "nueva": lo recibe una terminal abierta antes al escribir en ella', texto(r).includes('TRASPASO') && texto(r).includes('seguir con la terminal ya abierta'), texto(r));
+
+  // 25. Numeración de paralelas por día: una paralela terminada de ayer que sigue guardada (por
+  // ejemplo, con cambios sin commitear) no suma; una de ayer que sigue abierta sí, para no repetir.
+  V.kill();
+  W.kill();
+  await new Promise((ok) => setTimeout(ok, 300));
+  const deAyer = (id, numero, pid) => fs.writeFileSync(path.join(DATOS, 'sesiones', `${id}.json`), JSON.stringify({
+    id, sids: [id], inicio: AYER_D.toISOString(), ultima: AYER_D.toISOString(), primerMensaje: AYER_D.toISOString(), coordinada: false, cierre: null, transcripts: {}, commits: [], rol: 'paralela', numero, etiqueta: `paralela-${numero}`, nombre: `x-paralela-${numero}`, pid, arbol: REPO, fin: null,
+  }));
+  deAyer('sid-ayer-muerta', 50, 999999);
+  // El número más alto entre las sesiones de hoy que quedaron de los pasos anteriores.
+  const maxDeHoy = () => Math.max(0, ...fs.readdirSync(path.join(DATOS, 'sesiones')).map((n) => JSON.parse(fs.readFileSync(path.join(DATOS, 'sesiones', n), 'utf8'))).filter((s) => fechaLocal(new Date(s.inicio)) === HOY).map((s) => s.numero || 0));
+  const [M1, M2, M3, VA] = [dormir(), dormir(), dormir(), dormir()];
+  procesos.push(M1, M2, M3, VA);
+  hook(M1.pid, 'sid-m1', 'SessionStart', { source: 'startup' });
+  hook(M1.pid, 'sid-m1', 'UserPromptSubmit', { prompt: 'x' });
+  const esperado = maxDeHoy() + 1;
+  hook(M2.pid, 'sid-m2', 'SessionStart', { source: 'startup' });
+  hook(M2.pid, 'sid-m2', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('Numeración: las terminadas de ayer no suman', leerRegistro('sid-m2').rol === 'paralela' && leerRegistro('sid-m2').numero === esperado, JSON.stringify(leerRegistro('sid-m2')));
+  deAyer('sid-ayer-viva', 60, VA.pid);
+  hook(M3.pid, 'sid-m3', 'SessionStart', { source: 'startup' });
+  hook(M3.pid, 'sid-m3', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('Numeración: una de ayer que sigue abierta sí cuenta', leerRegistro('sid-m3').numero === 61, JSON.stringify(leerRegistro('sid-m3')));
+  // Retomada (--resume) en otro proceso: conserva su número aunque sea de ayer.
+  const R = dormir();
+  procesos.push(R);
+  hook(R.pid, 'sid-ayer-muerta', 'SessionStart', { source: 'resume' });
+  hook(R.pid, 'sid-ayer-muerta', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('Numeración: una retomada conserva su número', leerRegistro('sid-ayer-muerta').numero === 50, JSON.stringify(leerRegistro('sid-ayer-muerta')));
+  // Retomada cuyo número ya tiene hoy otra sesión (M2): recibe otro, no se repite la etiqueta.
+  deAyer('sid-ayer-choca', esperado, 999999);
+  const R2 = dormir();
+  procesos.push(R2);
+  hook(R2.pid, 'sid-ayer-choca', 'SessionStart', { source: 'resume' });
+  hook(R2.pid, 'sid-ayer-choca', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('Numeración: una retomada con el número ocupado hoy recibe otro', leerRegistro('sid-ayer-choca').numero !== esperado && leerRegistro('sid-ayer-choca').rol === 'paralela', JSON.stringify(leerRegistro('sid-ayer-choca')));
+  // Un traspaso de ayer a esa etiqueta, sin recibir, no le llega a la paralela de hoy que se llama igual.
+  fs.writeFileSync(path.join(DATOS, 'traspasos', 'sid-ayer-muerta.jsonl'), JSON.stringify({ id: 'traspaso-de-ayer', de: 'sid-ayer-muerta', deEtiqueta: 'paralela-50', para: `paralela-${esperado}`, texto: 'tarea de ayer', hora: AYER_D.toISOString(), archivos: [] }) + '\n');
+  r = hook(M2.pid, 'sid-m2', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('Traspaso de ayer por etiqueta: no le llega a la de hoy con la misma etiqueta', !texto(r).includes('tarea de ayer'), texto(r));
+
+  // 26. Dueño de un archivo por id, no por etiqueta: una main terminada de ayer que editó dueño.txt
+  // primero (y lo dejó sin commitear) sigue siendo su dueña aunque hoy la main tenga la misma etiqueta.
+  const rutaDuenio = path.join(REPO, 'dueño.txt');
+  fs.writeFileSync(path.join(DATOS, 'sesiones', 'sid-main-ayer.json'), JSON.stringify({
+    id: 'sid-main-ayer', sids: ['sid-main-ayer'], inicio: AYER_D.toISOString(), ultima: AYER_D.toISOString(), primerMensaje: AYER_D.toISOString(), coordinada: false, cierre: null, transcripts: {}, commits: [], rol: 'main', numero: 0, etiqueta: 'main', nombre: 'x-main', pid: 999999, arbol: REPO, fin: null,
+  }));
+  fs.writeFileSync(path.join(DATOS, 'archivos', 'sid-main-ayer.jsonl'), JSON.stringify({ hora: AYER_D.toISOString(), ruta: rutaDuenio, herramienta: 'Edit' }) + '\n');
+  editar(M1.pid, 'sid-m1', 'dueño.txt');
+  s = cli(M1.pid, 'sid-m1', 'mis-archivos');
+  esperar('Dueño por id: la main de hoy no se adueña del archivo de la main de ayer', s.includes('cuyo dueño es otra sesión') && !s.includes('git add'), s);
 } catch (error) {
   fallas++;
   console.log('ERROR', error.stdout || '', error.stderr || '', error);

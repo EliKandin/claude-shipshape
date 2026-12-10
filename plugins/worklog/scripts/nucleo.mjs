@@ -284,11 +284,18 @@ function conCandado(p, funcion) {
 }
 
 // El rol que le toca a una sesión: "main" si no hay otra main viva; si no, "paralela N", con N
-// creciente. Una sesión retomada (--resume) conserva su número si era paralela y vuelve como paralela.
+// creciente dentro del día.
+// El número sigue a las sesiones de hoy y a las vivas (una de ayer que pasó la medianoche sigue
+// abierta y no puede repetirse); las terminadas de días anteriores que siguen guardadas no cuentan.
+// Una sesión retomada (--resume) que era paralela y vuelve como paralela conserva su número, salvo
+// que hoy ya lo tenga otra: ahí recibe el siguiente, para que no haya dos con la misma etiqueta.
 function rolPara(p, sesiones, previa, otrasVivas) {
   const rol = otrasVivas.some((s) => s.rol === 'main') ? 'paralela' : 'main';
-  const numeroSiguiente = Math.max(0, ...sesiones.map((s) => s.numero || 0)) + 1;
-  const numero = rol === 'main' ? 0 : previa?.rol === 'paralela' ? previa.numero : numeroSiguiente;
+  const hoy = fechaLocal();
+  const delDia = sesiones.filter((s) => s.id !== previa?.id && (diaDe(s) === hoy || estaViva(s)));
+  const numeroSiguiente = Math.max(0, ...delDia.map((s) => s.numero || 0)) + 1;
+  const conservaNumero = previa?.rol === 'paralela' && !delDia.some((s) => s.rol === 'paralela' && s.numero === previa.numero);
+  const numero = rol === 'main' ? 0 : conservaNumero ? previa.numero : numeroSiguiente;
   const etiqueta = rol === 'main' ? 'main' : `paralela-${numero}`;
   const nombreProyecto = path.basename(p.proyecto).toLowerCase().replace(/[^a-z0-9]+/g, '-');
   return { rol, numero, etiqueta, nombre: `${nombreProyecto}-${etiqueta}` };

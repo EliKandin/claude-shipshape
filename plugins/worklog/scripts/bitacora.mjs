@@ -173,7 +173,7 @@ function cmdVer(fecha) {
       const carpetas = carpetasDe(p, s, 12);
       if (carpetas.length) lineas.push(`- Carpetas que tocó: ${carpetas.join(', ')}`);
       const pendientes = coordinacion.pendientesDe(p, s, todas, cambios);
-      if (pendientes.length) lineas.push(`- Sin commitear: ${pendientes.map((a) => relativa(p, a.ruta) + (a.duenio !== s.etiqueta ? ` (dueño ${a.duenio})` : '')).join(', ')}`);
+      if (pendientes.length) lineas.push(`- Sin commitear: ${pendientes.map((a) => relativa(p, a.ruta) + (a.duenioId !== s.id ? ` (dueño ${a.duenio})` : '')).join(', ')}`);
       lineas.push(`- Resumen: ${info.resumen ? `sí${info.resumen.desdeTranscript ? ' (desde el transcript)' : ''}${info.resumenViejo ? ', pero viejo: siguió trabajando después de escribirlo' : ''}` : 'todavía no'}`);
       lineas.push('', leerNota(p, s.id) || '_(nota vacía)_', '');
     }
