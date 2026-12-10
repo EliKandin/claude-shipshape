@@ -235,7 +235,7 @@ function cmdEstado() {
   } catch {}
 }
 
-// bitacora cierre-hecho: marca que esta sesión hizo su /cierre-sesion.
+// bitacora cierre-hecho: marca que esta sesión hizo su /cerrar-sesion.
 function cmdCierreHecho() {
   const p = proyectoActual();
   const sesion = sesionActual(p);

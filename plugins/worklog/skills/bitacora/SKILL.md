@@ -18,7 +18,7 @@ en un archivo por día en la memoria del proyecto: `resumenes/AAAA-MM-DD.md`.
   `bitacora nota "<texto>"`.
 - **Lo importante que no es un commit**: decisiones tomadas, resultados de una investigación o un
   relevamiento: `bitacora nota "<texto>"` (además de su memoria, si corresponde).
-- Al terminar: `/cierre-sesion` (escribe el resumen de la sesión). El día se cierra con `/cierre-dia`.
+- Al terminar: `/cerrar-sesion` (escribe el resumen de la sesión). El día se cierra con `/cerrar-dia`.
 
 ## Varias sesiones a la vez (modo coordinado)
 
@@ -43,9 +43,9 @@ en un archivo por día en la memoria del proyecto: `resumenes/AAAA-MM-DD.md`.
 ## Qué pasa con los datos
 
 - Nada se borra hasta que el día queda archivado y terminó (las sesiones de hoy se quedan aunque el
-  día ya esté cerrado: un segundo `/cierre-dia` rearma el archivo con todas). Si una sesión se cierra sin `/cierre-sesion`, o el
+  día ya esté cerrado: un segundo `/cerrar-dia` rearma el archivo con todas). Si una sesión se cierra sin `/cerrar-sesion`, o el
   día no se cierra, todo sigue en la bitácora: al abrir otra sesión se avisa de los días sin cerrar, y
-  el `/cierre-dia` de ese día arma el resumen de esas sesiones desde su transcript.
+  el `/cerrar-dia` de ese día arma el resumen de esas sesiones desde su transcript.
 - Una sesión se registra con el primer mensaje del usuario: una que se abrió y se cerró sin ningún
   mensaje no existe para la bitácora (no se le pide resumen ni deja su día sin cerrar).
 - Una sesión pertenece al día en que arrancó. Si un día hubo dos mains (se cerró una y se abrió
@@ -57,13 +57,13 @@ en un archivo por día en la memoria del proyecto: `resumenes/AAAA-MM-DD.md`.
 
 - `bitacora nota "<texto>"` / `bitacora nota --en-curso "<texto>"`: anotar en la nota de esta sesión.
 - `bitacora resumen [--de <sesión>] [--desde-transcript]`: guardar el resumen de una sesión (texto por
-  la entrada estándar). Lo usan `/cierre-sesion` y `/cierre-dia`.
+  la entrada estándar). Lo usan `/cerrar-sesion` y `/cerrar-dia`.
 - `bitacora dias`: los días sin cerrar, con sus sesiones (id, horas, estado, si tienen resumen).
 - `bitacora ver [AAAA-MM-DD]`: la vista completa (estado, foco, "En curso", carpetas, pendientes y
   nota de cada sesión). Usarla cuando el usuario pregunta con qué seguir sin pisarse con las demás, o
   si un cambio se cruza con el dominio de otra sesión.
 - `bitacora transcript <sesión>`: la conversación de una sesión, condensada.
-- `bitacora archivar [AAAA-MM-DD]` / `bitacora limpiar [AAAA-MM-DD] [--forzar]`: los usa `/cierre-dia`.
+- `bitacora archivar [AAAA-MM-DD]` / `bitacora limpiar [AAAA-MM-DD] [--forzar]`: los usa `/cerrar-dia`.
 - `bitacora estado`: sesiones, archivos sin commitear de cada una, cambios sin dueño, puertos de
   desarrollo abiertos y errores del hook.
 - `bitacora mis-archivos`, `bitacora foco "<texto>"`, `bitacora pasar <destino> "<texto>"`,

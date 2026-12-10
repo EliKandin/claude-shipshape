@@ -31,12 +31,12 @@ Si tenías `parallel-sessions`: `claude plugin uninstall parallel-sessions@ships
 - **"En curso"**: antes de empezar un cambio, la sesión anota qué va a hacer (el hook lo pide en la
   primera edición después de cada commit). Si la sesión se compacta o se cierra la terminal, queda
   escrito qué estaba en curso, y al retomarla se le recuerda.
-- **Resumen de cada sesión** al cerrarla (`/cierre-sesion`), con su nota y su propio contexto. Si
+- **Resumen de cada sesión** al cerrarla (`/cerrar-sesion`), con su nota y su propio contexto. Si
   la sesión sigue trabajando después de escribirlo, el resumen queda **viejo**: `bitacora dias` y
   `bitacora ver` lo marcan, y el cierre del día no se arma hasta rehacerlo (así el archivo del día
   nunca cuenta una sesión a medias). Cuenta como trabajo anotar en la nota (también un commit, que se
   anota solo) o editar archivos del repo; editar memorias no.
-- **Archivo del día** (`/cierre-dia [fecha]`, un día por vez): `resumenes/AAAA-MM-DD.md` en la carpeta
+- **Archivo del día** (`/cerrar-dia [fecha]`, un día por vez): `resumenes/AAAA-MM-DD.md` en la carpeta
   de memoria del proyecto, con el resumen del día, las conexiones entre sesiones, el resumen y las
   notas completas de cada sesión, los commits, los pendientes y los docs que quedaron atrás.
 - **Nada se pierde si te olvidás de un cierre**: los datos se borran recién cuando su día quedó
@@ -46,7 +46,7 @@ Si tenías `parallel-sessions`: `claude plugin uninstall parallel-sessions@ships
   queda rastro. No ocupa el lugar de la main, no abre la coordinación, no pide resumen ni deja su día
   sin cerrar. Una sesión de pura charla o investigación (sin commits) sí cuenta.
 - **Un día se puede cerrar más de una vez** (por ejemplo, se cerró a la tarde y se siguió
-  trabajando): el segundo `/cierre-dia` rearma el archivo del día con todas sus sesiones, las del
+  trabajando): el segundo `/cerrar-dia` rearma el archivo del día con todas sus sesiones, las del
   primer cierre incluidas.
 
 **Coordinación (con dos o más sesiones abiertas a la vez):**
@@ -109,8 +109,8 @@ Desde la consola de una sesión (Bash), en la carpeta del repo:
 | `bitacora dias` | Los días sin cerrar, con sus sesiones (id, horas, estado, si tienen resumen) |
 | `bitacora ver [AAAA-MM-DD]` | La bitácora completa (o la de un día): foco, "En curso", notas, carpetas y pendientes de cada sesión |
 | `bitacora transcript <sesión>` | La conversación de una sesión, condensada (mensajes del usuario y cómo terminó cada turno) |
-| `bitacora archivar [AAAA-MM-DD]` | Arma el archivo del día (lo usa `/cierre-dia`) |
-| `bitacora limpiar [AAAA-MM-DD] [--forzar]` | Borra los datos de un día pasado ya archivado (lo usa `/cierre-dia`; hoy no borra nada) |
+| `bitacora archivar [AAAA-MM-DD]` | Arma el archivo del día (lo usa `/cerrar-dia`) |
+| `bitacora limpiar [AAAA-MM-DD] [--forzar]` | Borra los datos de un día pasado ya archivado (lo usa `/cerrar-dia`; hoy no borra nada) |
 | `bitacora foco "<texto>"` | Declara en qué está trabajando esta sesión |
 | `bitacora pasar <main\|paralela-N\|nueva> "<texto>"` | Pasa una tarea a otra sesión |
 | `bitacora estado` | Sesiones, archivos sin commitear de cada una, cambios sin dueño, puertos de desarrollo abiertos |
@@ -201,7 +201,7 @@ Desde la consola de una sesión (Bash), en la carpeta del repo:
 
 - Las ediciones hechas por consola (sed, scripts, formateadores) no pasan por los hooks: aparecen
   como "sin dueño" en `estado` y no piden "En curso".
-- No sabe qué servidor de desarrollo levantó cada sesión: `/cierre-dia` lista todos los puertos.
+- No sabe qué servidor de desarrollo levantó cada sesión: `/cerrar-dia` lista todos los puertos.
 - Claude Code borra los transcripts después de `cleanupPeriodDays` (30 días por defecto): un día que
   quede sin cerrar más que eso pierde esa fuente para las sesiones sin cierre (sus notas siguen).
 

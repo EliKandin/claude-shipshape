@@ -221,7 +221,7 @@ export function avisosNuevos(p, sesion, sesiones, arbol) {
   // trabajo): sólo se avisa. La próxima sesión que se abra será la main.
   const seFueLaMain = terminadas.some((s) => s.rol === 'main') && !sesiones.some((s) => s.rol === 'main' && estaViva(s));
   if (seFueLaMain && sesion.rol !== 'main') {
-    avisos.push('La main se cerró y no hay otra main abierta. Seguí con tu trabajo; push y deploy sólo si el usuario lo pide. Si hace falta, cualquier sesión puede hacer el /cierre-dia.');
+    avisos.push('La main se cerró y no hay otra main abierta. Seguí con tu trabajo; push y deploy sólo si el usuario lo pide. Si hace falta, cualquier sesión puede hacer el /cerrar-dia.');
   }
 
   const hayOtras = sesiones.some((s) => s.id !== sesion.id && estaViva(s));
@@ -278,7 +278,7 @@ export function revisarHerramienta(p, sesion, sesiones, otrasVivas, entrada) {
     );
     if (ajenos.length || (otrasVivas.length && cambios.size)) {
       const lista = (ajenos.length ? ajenos : [...cambios.keys()]).slice(0, 10).map((c) => relativa(p, cambios.get(c))).join(', ');
-      return { negar: `Bloqueado por la bitácora: hay cambios sin commitear ${ajenos.length ? 'de otra sesión' : 'en la carpeta'} (${lista}) y un deploy los subiría. Resolvelos (o /cierre-dia) y deployá con la carpeta limpia.` };
+      return { negar: `Bloqueado por la bitácora: hay cambios sin commitear ${ajenos.length ? 'de otra sesión' : 'en la carpeta'} (${lista}) y un deploy los subiría. Resolvelos (o /cerrar-dia) y deployá con la carpeta limpia.` };
     }
   }
 

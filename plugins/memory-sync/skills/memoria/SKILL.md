@@ -25,7 +25,7 @@ description: "Memoria de Claude sincronizada entre máquinas (plugin memory-sync
 - `memoria estado`: repo, commits sin bajar o sin subir, cambios sin commitear, la última falla, si
   gitleaks está, si el repo es privado, si el CLAUDE.md global importa el del repo y qué memoria usa
   el proyecto actual.
-- `memoria subir` (o `sincronizar`): bajar + subir ahora. `/cierre-dia` lo corre.
+- `memoria subir` (o `sincronizar`): bajar + subir ahora. `/cerrar-dia` lo corre.
 - `memoria bajar`: sólo traer lo de las otras máquinas.
 - `memoria vincular <nombre>`: desde la carpeta de un proyecto, pasa su memoria local al repo (o la
   vincula si ya existe ahí) y registra su remoto. Nombre corto, en minúsculas (`tejelet`).

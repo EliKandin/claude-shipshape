@@ -1,6 +1,6 @@
 ---
-name: cierre-dia
-description: Cierre de UN día de trabajo en un repo (bitácora de sesiones, plugin worklog), desde la sesión MAIN o cualquiera si la main ya se cerró. Revisa sesiones sin cierre, puertos y cambios sin commitear, completa los resúmenes que falten (desde el transcript si hace falta), deja las memorias al día, guarda el archivo del día en la memoria del proyecto (resumenes/AAAA-MM-DD.md) y limpia la bitácora de ese día. Acepta una fecha (AAAA-MM-DD); sin fecha, hoy. Usar cuando el usuario dice "cierre del día", "cerramos el día", "/cierre-dia" o similar.
+name: cerrar-dia
+description: Cierre de UN día de trabajo en un repo (bitácora de sesiones, plugin worklog), desde la sesión MAIN o cualquiera si la main ya se cerró. Revisa sesiones sin cierre, puertos y cambios sin commitear, completa los resúmenes que falten (desde el transcript si hace falta), deja las memorias al día, guarda el archivo del día en la memoria del proyecto (resumenes/AAAA-MM-DD.md) y limpia la bitácora de ese día. Acepta una fecha (AAAA-MM-DD); sin fecha, hoy. Usar cuando el usuario dice "cierre del día", "cerramos el día", "/cerrar-dia" o similar.
 ---
 
 # Cierre del día
@@ -14,7 +14,7 @@ bitacora <comando>
 
 ## Pasos
 
-0. **Qué día**: el que pasó el usuario (`/cierre-dia 2026-12-05`); sin fecha, hoy. Abajo, **DIA** es
+0. **Qué día**: el que pasó el usuario (`/cerrar-dia 2026-12-05`); sin fecha, hoy. Abajo, **DIA** es
    esa fecha. Una sesión pertenece al día en que arrancó, aunque haya pasado la medianoche.
 
 1. **Días sin cerrar**: `bitacora dias`. Si hay otros días sin cerrar además de DIA, avisarle al
@@ -48,7 +48,7 @@ bitacora <comando>
    lo último). Uno viejo se rehace entero, con lo que ya decía más lo nuevo:
    - **Esta sesión**: su resumen se escribe **al final, en el paso 10**, para que cuente también lo
      que haga en los pasos 7 a 9 (si edita o commitea docs después de escribirlo, quedaría viejo).
-   - **Otra sesión todavía abierta**: pedirle por `SendMessage` que haga `/cierre-sesion`.
+   - **Otra sesión todavía abierta**: pedirle por `SendMessage` que haga `/cerrar-sesion`.
    - **Una sesión que terminó sin su cierre**: `bitacora transcript <id>` (su conversación condensada:
      cada mensaje del usuario y cómo terminó cada turno) junto con su nota. Con eso, escribir su
      resumen y guardarlo marcado:
@@ -78,7 +78,7 @@ bitacora <comando>
    (issues abiertos y cerrados ese día).
 
 10. **Archivar el día**: primero, el resumen de esta sesión con su nota y su contexto (igual que el
-    paso 5 de `/cierre-sesion`), guardado con `bitacora resumen`. Después, `bitacora archivar DIA`,
+    paso 5 de `/cerrar-sesion`), guardado con `bitacora resumen`. Después, `bitacora archivar DIA`,
     con las secciones por la entrada estándar. Los
     resúmenes de cada sesión, sus notas y los commits los pone el script **tal cual**: no se
     reescriben acá.

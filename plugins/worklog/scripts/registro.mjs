@@ -3,7 +3,7 @@
 // el archivo del día (resumenes/AAAA-MM-DD.md en la carpeta de memoria del proyecto).
 //
 // Ciclo de vida de los datos: nada se borra hasta que el día queda archivado y terminó. Una sesión
-// cerrada sin su cierre, o un día que no se cerró, siguen en la bitácora hasta su /cierre-dia; las de
+// cerrada sin su cierre, o un día que no se cerró, siguen en la bitácora hasta su /cerrar-dia; las de
 // hoy siguen aunque el día ya esté archivado, para que un segundo cierre del mismo día lo rearme
 // entero.
 
@@ -220,7 +220,7 @@ export function reglasRegistro() {
     `- Antes de empezar un cambio, anotá qué vas a hacer: ${comandoCli('nota --en-curso "<qué y para qué>"')}. Si cambiás de tarea, actualizalo. Así, si la sesión se compacta o se cierra, queda escrito qué estaba en curso.`,
     `- Cada commit se anota solo en tu nota; después agregá en 1 a 3 renglones qué hiciste y por qué: ${comandoCli('nota "<texto>"')}.`,
     `- Anotá también lo importante que no es un commit: decisiones tomadas, resultados de una investigación o un relevamiento (además de su memoria, si corresponde).`,
-    `- Al terminar el trabajo de la sesión: /cierre-sesion (escribe tu resumen). El día se cierra con /cierre-dia.`,
+    `- Al terminar el trabajo de la sesión: /cerrar-sesion (escribe tu resumen). El día se cierra con /cerrar-dia.`,
   ].join('\n');
 }
 
@@ -238,7 +238,7 @@ export function avisosAlArrancar(p, sesion) {
   if (atrasados.length) {
     textos.push(
       `Quedaron días sin cerrar: ${atrasados.map((d) => `${d.dia} (${d.cuantas} ${d.cuantas === 1 ? 'sesión' : 'sesiones'})`).join(', ')}. ` +
-        `Mencionáselo al usuario en una línea: se cierran con /cierre-dia <fecha>.`,
+        `Mencionáselo al usuario en una línea: se cierran con /cerrar-dia <fecha>.`,
     );
   }
   return textos;
@@ -522,7 +522,7 @@ export function cmdArchivar(fecha) {
     const lista = (ss) => ss.map((s) => `${nombres.get(s.id)} (${idCorto(s)})`).join(', ');
     if (sinResumen.length) console.log(`Faltan resúmenes de: ${lista(sinResumen)}.`);
     if (viejos.length) console.log(`Resúmenes viejos (la sesión siguió trabajando después de escribirlo; hay que rehacerlo con lo último): ${lista(viejos)}.`);
-    console.log('Cada sesión lo escribe en su /cierre-sesion; el de una sesión sin cierre se arma con bitacora transcript <sesión> + su nota y se guarda con bitacora resumen --de <sesión> --desde-transcript.');
+    console.log('Cada sesión lo escribe en su /cerrar-sesion; el de una sesión sin cierre se arma con bitacora transcript <sesión> + su nota y se guarda con bitacora resumen --de <sesión> --desde-transcript.');
     process.exit(1);
   }
   const secciones = leerSecciones(leerEntrada());

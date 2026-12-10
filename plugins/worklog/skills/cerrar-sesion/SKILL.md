@@ -1,6 +1,6 @@
 ---
-name: cierre-sesion
-description: Cierre de UNA sesión de Claude Code (bitácora de sesiones, plugin worklog). Baja sus shells y dev servers, commitea sólo sus archivos, escribe su resumen con su nota y su contexto, y marca el cierre. Usar cuando el usuario dice "cerrá la sesión", "preparate para el cierre", "/cierre-sesion" o similar.
+name: cerrar-sesion
+description: Cierre de UNA sesión de Claude Code (bitácora de sesiones, plugin worklog). Baja sus shells y dev servers, commitea sólo sus archivos, escribe su resumen con su nota y su contexto, y marca el cierre. Usar cuando el usuario dice "cerrá la sesión", "preparate para el cierre", "/cerrar-sesion" o similar.
 ---
 
 # Cierre de sesión
