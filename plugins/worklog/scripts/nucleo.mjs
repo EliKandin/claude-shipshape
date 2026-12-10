@@ -68,8 +68,8 @@ export function git(carpeta, ...argumentos) {
   });
 }
 
-// Un proceso existe si se le puede "mandar" la señal 0 (no hace nada, sólo comprueba).
-function procesoVivo(pid) {
+// Un número de proceso existe si se le puede "mandar" la señal 0 (no hace nada, sólo comprueba).
+function existeProceso(pid) {
   if (!pid) return false;
   try {
     process.kill(pid, 0);
@@ -77,6 +77,124 @@ function procesoVivo(pid) {
   } catch (error) {
     return error.code === 'EPERM';
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Identidad de un proceso: su número más la hora en que arrancó
+//
+// El número solo no alcanza: Windows reusa los números de proceso enseguida, y cualquier programa
+// puede recibir el de una sesión que ya terminó. Dos procesos con el mismo número tienen distinta
+// hora de arranque, así que número + hora identifican a uno solo.
+//
+// Leer la hora de arranque de otro proceso cuesta (en Windows, una consulta de PowerShell de ~0,3 s),
+// así que se hace sólo si el número existe, una sola consulta para todos los que hagan falta y una vez
+// por proceso del script, con una caché corta en disco para los eventos seguidos.
+
+// No se pudo saber la hora (sin permiso, o falló la consulta): se decide sólo por el número.
+const DESCONOCIDO = 'desconocido';
+const ARCHIVO_PROCESOS = path.join(CACHE, 'procesos.json');
+// Cuánto vale una hora leída por otro evento. Es la única ventana en la que un número recién reusado
+// todavía puede pasar por el proceso anterior.
+const VIGENCIA_CACHE_MS = 10000;
+// Lo ya averiguado en este proceso del script: número -> hora, DESCONOCIDO o null (ya no existe).
+const iniciosLeidos = new Map();
+// Números de proceso de los registros leídos: se consultan todos juntos (ver todasLasSesiones).
+const pidsConocidos = new Set();
+
+// Pregunta al sistema la hora de arranque de varios procesos de una vez. Devuelve número -> hora
+// (texto opaco: sólo se compara con otro sacado igual), DESCONOCIDO, o null si el proceso ya no existe.
+function consultarInicios(pids) {
+  const resultado = new Map(pids.map((pid) => [pid, null]));
+  try {
+    if (process.platform === 'win32') {
+      // Hora en formato FILETIME (UTC), el mismo que usa Claude Code en su archivo de cada proceso.
+      const comando =
+        `Get-Process -Id ${pids.join(',')} -ErrorAction SilentlyContinue | ForEach-Object { $p = $_; ` +
+        `try { '{0} {1}' -f $p.Id, $p.StartTime.ToFileTimeUtc() } catch { '{0} ?' -f $p.Id } }`;
+      const salida = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', comando], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+        windowsHide: true,
+        timeout: 5000,
+      });
+      for (const linea of salida.split(/\r?\n/)) {
+        const [pid, inicio] = linea.trim().split(' ');
+        if (resultado.has(Number(pid))) resultado.set(Number(pid), inicio === '?' ? DESCONOCIDO : inicio);
+      }
+    } else {
+      let salida;
+      try {
+        salida = execFileSync('ps', ['-o', 'pid=,lstart=', '-p', pids.join(',')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+      } catch (error) {
+        // `ps` sale con error si alguno no existe, pero igual lista los que sí.
+        if (typeof error.stdout !== 'string' || error.status == null) throw error;
+        salida = error.stdout;
+      }
+      for (const linea of salida.split('\n')) {
+        const [, pid, inicio] = linea.trim().match(/^(\d+)\s+(.+)$/) || [];
+        if (pid && resultado.has(Number(pid))) resultado.set(Number(pid), inicio);
+      }
+    }
+  } catch (error) {
+    anotarError(error);
+    for (const pid of pids) resultado.set(pid, DESCONOCIDO);
+  }
+  return resultado;
+}
+
+// La hora de arranque del proceso de Claude Code que corre este script, según el archivo que Claude
+// Code mantiene de cada proceso suyo (~/.claude/sessions/<número>.json, campo procStart). Es gratis y
+// confiable: ese proceso existe (nos está corriendo) y su archivo lo escribe él al arrancar. Sólo en
+// Windows, donde está comprobado que usa el mismo formato que la consulta. null si no está.
+function inicioSegunClaudeCode(pid) {
+  if (process.platform !== 'win32' || pid !== Number(process.env.CLAUDE_PID)) return null;
+  const carpeta = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+  const datos = leerJson(path.join(carpeta, 'sessions', `${pid}.json`));
+  return datos?.pid === pid && /^\d+$/.test(String(datos.procStart ?? '')) ? String(datos.procStart) : null;
+}
+
+// La hora de arranque del proceso con ese número (null si no existe). `fresca`: sin la caché en
+// disco (para registrar una sesión: la hora guardada tiene que ser la del proceso de ahora).
+function inicioDeProceso(pid, { fresca = false } = {}) {
+  if (!existeProceso(pid)) return null;
+  const propia = inicioSegunClaudeCode(pid);
+  if (propia) return propia;
+  if (iniciosLeidos.has(pid)) return iniciosLeidos.get(pid);
+
+  const cache = fresca ? {} : leerJson(ARCHIVO_PROCESOS, {});
+  const vigente = (n) => cache[n] && Date.now() - cache[n].hora < VIGENCIA_CACHE_MS;
+  if (vigente(pid)) return cache[pid].inicio;
+
+  // Una sola consulta para este número y los de los otros registros que existen y no se saben.
+  const pedir = [pid, ...[...pidsConocidos].filter((n) => n !== pid && !iniciosLeidos.has(n) && !vigente(n) && existeProceso(n))];
+  const inicios = consultarInicios(pedir);
+  const nuevaCache = Object.fromEntries(Object.entries(leerJson(ARCHIVO_PROCESOS, {})).filter(([, e]) => Date.now() - e.hora < VIGENCIA_CACHE_MS));
+  for (const [n, inicio] of inicios) {
+    iniciosLeidos.set(n, inicio);
+    if (inicio && inicio !== DESCONOCIDO) nuevaCache[n] = { inicio, hora: Date.now() };
+    else delete nuevaCache[n];
+  }
+  try {
+    escribirJson(ARCHIVO_PROCESOS, nuevaCache);
+  } catch (error) {
+    anotarError(error);
+  }
+  return inicios.get(pid);
+}
+
+// La hora de arranque para guardar al registrar una sesión (null si no se pudo saber).
+function inicioParaRegistrar(pid) {
+  const inicio = inicioDeProceso(pid, { fresca: true });
+  return inicio === DESCONOCIDO ? null : inicio;
+}
+
+// ¿El proceso con ese número es el mismo que arrancó a esa hora? Sin hora guardada (registros de
+// antes de guardarla) o sin poder leerla, alcanza con que el número exista.
+function mismoProceso(pid, inicio) {
+  if (!existeProceso(pid)) return false;
+  if (!inicio) return true;
+  const actual = inicioDeProceso(pid);
+  return actual === DESCONOCIDO || actual === inicio;
 }
 
 // Fecha de modificación de un archivo (en milisegundos), o 0 si no existe.
@@ -154,10 +272,13 @@ export function todasLasSesiones(p) {
   } catch {
     return [];
   }
-  return nombres
+  const sesiones = nombres
     .map((n) => leerJson(path.join(carpetaSesiones(p), n)))
     .filter(Boolean)
     .sort((a, b) => a.inicio.localeCompare(b.inicio));
+  // Sus procesos se consultan juntos si hace falta saber si siguen vivos (ver inicioDeProceso).
+  for (const s of sesiones) if (s.pid && s.inicioProceso) pidsConocidos.add(s.pid);
+  return sesiones;
 }
 
 // ¿El registro está vacío? Sin `primerMensaje`, sin nada anotado (nota, archivos, commits, resumen) y
@@ -172,10 +293,11 @@ export const registroVacio = (p, s) =>
 // Todas las sesiones menos las de registro vacío. `propia` (un id) se incluye siempre.
 export const sesionesQueCuentan = (p, propia = null) => todasLasSesiones(p).filter((s) => s.id === propia || !registroVacio(p, s));
 
-// Viva = su proceso de Claude Code sigue existiendo. El aviso de fin (SessionEnd) NO cuenta: Claude
-// Code lo puede disparar sin que el proceso se cierre (por ejemplo, al cambiar de sesión desde el
-// IDE). El aviso sólo dice si cerró prolijo.
-export const estaViva = (s) => procesoVivo(s.pid);
+// Viva = su proceso de Claude Code sigue existiendo: el mismo número y la misma hora de arranque
+// (`inicioProceso`, guardada al registrarla). El aviso de fin (SessionEnd) NO cuenta: Claude Code lo
+// puede disparar sin que el proceso se cierre (por ejemplo, al cambiar de sesión desde el IDE). El
+// aviso sólo dice si cerró prolijo.
+export const estaViva = (s) => mismoProceso(s.pid, s.inicioProceso);
 
 // El día al que pertenece una sesión: el día local en que arrancó.
 export const diaDe = (s) => fechaLocal(s.inicio);
@@ -239,14 +361,14 @@ export function carpetasDe(p, s, maximo = 6) {
 }
 
 // Busca el registro de una sesión por su session_id. Con `porProceso` (después de un /clear, que
-// cambia el session_id sin cambiar el proceso) también por el número de proceso. Sólo en ese caso:
-// Windows reusa los números de proceso, y una terminal nueva podría tomar el registro de una sesión
-// vieja que ya terminó.
+// cambia el session_id sin cambiar el proceso) también por el proceso: el mismo número y la misma hora
+// de arranque. Sólo en ese caso, y con la hora: Windows reusa los números de proceso, y una terminal
+// nueva podría tomar el registro de una sesión vieja que ya terminó.
 export function buscarSesion(sesiones, sid, pid, porProceso = false) {
   return (
     sesiones.find((s) => s.sids.includes(sid)) ||
     // Si hay más de un registro con ese proceso, el más reciente (los anteriores son de procesos viejos).
-    (porProceso && [...sesiones].sort((a, b) => a.inicio.localeCompare(b.inicio)).findLast((s) => s.pid && s.pid === pid && procesoVivo(pid))) ||
+    (porProceso && [...sesiones].sort((a, b) => a.inicio.localeCompare(b.inicio)).findLast((s) => s.pid && s.pid === pid && mismoProceso(pid, s.inicioProceso))) ||
     null
   );
 }
@@ -319,13 +441,16 @@ export function registrarSesion(p, sid, pid, arbol, { porProceso = false, conMen
     let sesion = buscarSesion(sesiones, sid, pid, porProceso);
     const otrasVivas = sesiones.filter((s) => s !== sesion && estaViva(s) && !registroVacio(p, s));
     const mensaje = conMensaje && !sesion?.primerMensaje ? { primerMensaje: ahora() } : {};
+    const inicioProceso = inicioParaRegistrar(pid);
 
-    if (sesion && sesion.pid === pid) {
+    if (sesion && sesion.pid === pid && (!sesion.inicioProceso || !inicioProceso || sesion.inicioProceso === inicioProceso)) {
       // La misma sesión de siempre, en el mismo proceso (compactación, /clear, o un aviso de fin que
-      // no cerró el proceso): sólo suma el session_id nuevo y borra el fin si lo tenía.
+      // no cerró el proceso): sólo suma el session_id nuevo y borra el fin si lo tenía. Un registro
+      // de antes de guardar la hora de arranque la recibe ahora.
       if (!sesion.sids.includes(sid)) sesion.sids.push(sid);
       if (sesion.fin) registrarEvento(p, `${sesion.etiqueta} sigue viva después de un aviso de fin (${sesion.fin.motivo})`);
       sesion.fin = null;
+      if (!sesion.inicioProceso && inicioProceso) sesion.inicioProceso = inicioProceso;
       Object.assign(sesion, mensaje);
       escribirJson(archivoSesion(p, sesion.id), sesion);
       return { sesion, nueva: false };
@@ -340,6 +465,7 @@ export function registrarSesion(p, sid, pid, arbol, { porProceso = false, conMen
       etiqueta,
       nombre,
       pid,
+      inicioProceso,
       arbol,
       fin: null,
       ultima: ahora(),

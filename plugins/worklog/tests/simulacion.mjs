@@ -30,9 +30,10 @@ const dormir = () => spawn(process.execPath, ['-e', 'setTimeout(()=>{},600000)']
 const A = dormir();
 const B = dormir();
 
-function hook(pid, sid, evento, extra = {}) {
+// `entorno`: variables de entorno de más para ese evento.
+function hook(pid, sid, evento, extra = {}, entorno = {}) {
   const entrada = JSON.stringify({ session_id: sid, cwd: REPO, hook_event_name: evento, ...extra });
-  const salida = execFileSync(process.execPath, [SCRIPT, 'hook'], { input: entrada, env: { ...process.env, CLAUDE_PID: String(pid) }, encoding: 'utf8' });
+  const salida = execFileSync(process.execPath, [SCRIPT, 'hook'], { input: entrada, env: { ...process.env, CLAUDE_PID: String(pid), ...entorno }, encoding: 'utf8' });
   return salida ? JSON.parse(salida) : null;
 }
 // Corre un comando de la bitácora como si lo corriera esa sesión. `entrada` = lo que llega por la
@@ -581,6 +582,43 @@ try {
   editar(M1.pid, 'sid-m1', 'dueño.txt');
   s = cli(M1.pid, 'sid-m1', 'mis-archivos');
   esperar('Dueño por id: la main de hoy no se adueña del archivo de la main de ayer', s.includes('cuyo dueño es otra sesión') && !s.includes('git add'), s);
+
+  // 27. Número de proceso reusado: una sesión terminada cuyo número tomó otro programa no "revive"
+  // (no abre el modo coordinado ni aparece abierta), porque además del número se compara la hora en
+  // que arrancó el proceso.
+  const RP = dormir();
+  procesos.push(RP);
+  hook(RP.pid, 'sid-r', 'SessionStart', { source: 'startup' });
+  hook(RP.pid, 'sid-r', 'UserPromptSubmit', { prompt: 'x' });
+  const inicioRP = leerRegistro('sid-r').inicioProceso;
+  esperar('Al registrarse guarda la hora de arranque de su proceso', Boolean(inicioRP) && inicioRP !== 'desconocido', JSON.stringify(leerRegistro('sid-r')));
+  const conProcesoAjeno = (id, inicio) => fs.writeFileSync(path.join(DATOS, 'sesiones', `${id}.json`), JSON.stringify({
+    id, sids: [id], inicio, ultima: inicio, primerMensaje: inicio, coordinada: false, cierre: null, transcripts: {}, commits: [], rol: 'paralela', numero: 77, etiqueta: 'paralela-77', nombre: 'x-paralela-77', pid: RP.pid, inicioProceso: '1', arbol: REPO, fin: { motivo: 'other', hora: inicio },
+  }));
+  conProcesoAjeno('sid-reusada', AYER_D.toISOString());
+  s = cli(M1.pid, 'sid-m1', 'estado');
+  esperar('Número reusado: la sesión terminada no figura abierta', /\[paralela-77\] \(sid-reus\)[^\n]*· cerrada/.test(s), s);
+  esperar('Número reusado: la sesión de ese proceso sí sigue abierta', /\(sid-r\)[^\n]*· abierta/.test(s), s);
+  r = hook(M1.pid, 'sid-m1', 'UserPromptSubmit', { prompt: 'x' });
+  esperar('Número reusado: no avisa que se abrió otra sesión', !texto(r).includes('paralela-77'), texto(r));
+  // Después de un /clear se busca el registro por proceso: no toma uno con el mismo número y otra hora,
+  // aunque sea más reciente.
+  conProcesoAjeno('sid-reusada-2', new Date().toISOString());
+  hook(RP.pid, 'sid-r2', 'SessionStart', { source: 'clear' });
+  esperar('/clear con número reusado: sigue en su propio registro', leerRegistro('sid-r').sids.includes('sid-r2') && leerRegistro('sid-reusada-2').sids.length === 1, JSON.stringify(leerRegistro('sid-reusada-2')));
+
+  // La hora del proceso propio sale del archivo que Claude Code mantiene de cada proceso suyo (en
+  // Windows, donde se comprobó que usa el mismo formato que la consulta al sistema).
+  if (process.platform === 'win32') {
+    const U = dormir();
+    procesos.push(U);
+    const configuracion = fs.mkdtempSync(path.join(os.tmpdir(), 'bitacora-claude-'));
+    fs.mkdirSync(path.join(configuracion, 'sessions'));
+    fs.writeFileSync(path.join(configuracion, 'sessions', `${U.pid}.json`), JSON.stringify({ pid: U.pid, procStart: '123456' }));
+    hook(U.pid, 'sid-u', 'UserPromptSubmit', { prompt: 'x' }, { CLAUDE_CONFIG_DIR: configuracion });
+    esperar('Hora propia: la toma del archivo de Claude Code', leerRegistro('sid-u').inicioProceso === '123456', JSON.stringify(leerRegistro('sid-u')));
+    fs.rmSync(configuracion, { recursive: true, force: true });
+  }
 } catch (error) {
   fallas++;
   console.log('ERROR', error.stdout || '', error.stderr || '', error);

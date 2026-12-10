@@ -1,7 +1,7 @@
 {
   "name": "worklog",
   "description": "Bitácora de sesiones: el registro del trabajo de cada día en un repo (notas, commits y un resumen por día en la memoria del proyecto), con una sesión o con varias a la vez en la misma carpeta sin pisarse.",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "author": { "name": "Elias Kandin", "url": "https://github.com/EliKandin" },
   "license": "MIT",
   "repository": "https://github.com/EliKandin/claude-shipshape"

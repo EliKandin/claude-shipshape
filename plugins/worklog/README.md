@@ -126,13 +126,22 @@ Desde la consola de una sesión (Bash), en la carpeta del repo:
 - Los datos van a `~/.claude/bitacora/datos/<repo>/`, fuera de los repos. Cada sesión escribe sólo
   sus propios archivos (registro, lista de archivos, nota, resumen), así nunca dos sesiones escriben
   el mismo archivo a la vez.
-- Una sesión está "viva" mientras su proceso de Claude Code (`CLAUDE_PID`) exista. El aviso de fin
-  no cuenta: Claude Code lo puede disparar sin cerrar el proceso (por ejemplo, al cambiar de sesión
-  desde el IDE), y no se dispara si se cierra la terminal. Cada proyecto tiene un `eventos.log` con
-  aperturas, avisos de fin, registros, archivos y borrados, para diagnosticar.
-- Una sesión se reconoce por su `session_id`. Por número de proceso, sólo después de un `/clear`
-  (cambia el `session_id` y no el proceso): Windows reusa los números de proceso, y una terminal nueva
-  podría quedarse con el registro de una sesión vieja.
+- Una sesión está "viva" mientras su proceso de Claude Code (`CLAUDE_PID`) exista, y el proceso se
+  identifica por su número **más la hora en que arrancó** (guardada al registrar la sesión). El número
+  solo no alcanza: Windows lo reusa enseguida, y cualquier programa que reciba el de una sesión ya
+  terminada la hacía "revivir" (abría el modo coordinado y avisaba de una sesión que no existía).
+  - La hora propia sale del archivo que Claude Code mantiene de cada proceso suyo
+    (`~/.claude/sessions/<número>.json`, campo `procStart`), así que registrarse no cuesta nada.
+  - La de otra sesión se le pregunta al sistema (PowerShell en Windows, `ps` en el resto), y sólo si
+    su número existe. Cuesta ~0,3 s en Windows: se hace una consulta para todas, con una caché de 10 s
+    para los eventos seguidos. Con una sola sesión abierta no se consulta nunca.
+  - Sin la hora (registros de antes de 3.1.0, o si no se pudo leer) alcanza con el número.
+
+  El aviso de fin no cuenta: Claude Code lo puede disparar sin cerrar el proceso (por ejemplo, al
+  cambiar de sesión desde el IDE), y no se dispara si se cierra la terminal. Cada proyecto tiene un
+  `eventos.log` con aperturas, avisos de fin, registros, archivos y borrados, para diagnosticar.
+- Una sesión se reconoce por su `session_id`. Por proceso (número y hora de arranque), sólo después de
+  un `/clear` (cambia el `session_id` y no el proceso).
 - Un commit se reconoce porque el HEAD cambió entre antes y después del comando: un `git commit` que
   falla no se anota.
 - Si algo falla, el hook deja pasar la acción y anota el error en `~/.claude/bitacora/errores.log`
